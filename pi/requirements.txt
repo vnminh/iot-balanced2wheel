@@ -1,3 +1,4 @@
 aiohttp>=3.9
 pyserial>=3.5
 PyYAML>=6
+esptool>=4.7        # tab Firmware của web: nạp ESP32
