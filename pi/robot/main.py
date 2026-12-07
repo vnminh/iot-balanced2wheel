@@ -87,6 +87,9 @@ class Robot:
                 print(self.link_error)
 
         self.web_drive_t = 0.0   # lần cuối web gửi lệnh lái tay khác 0 (ưu tiên hơn giọng nói)
+        # Web tắt / bật nhận lệnh giọng nói (lưu file: khởi động lại vẫn giữ). Tắt thì vẫn hiện câu nghe được.
+        self._ui_state_file = Path.home() / ".config" / "iot-ck" / "ui_state.json"
+        self.voice_enabled = bool(self._load_ui_state().get("voice_enabled", True))
         self.voice = None
         vc = cfg.get("voice") or {}
         if vc.get("enable", True):
@@ -101,7 +104,7 @@ class Robot:
                                       drive=lambda v, t: self.drive(v, t, source="voice"), emit=self.emit,
                                       robot_ok=self._voice_robot_ok, has_imu=self.link is not None,
                                       front_clear=self.front_clear,
-                                      stop_dist=self.drive_cfg.get("sonar_stop", 0.15))
+                                      stop_dist=self.drive_cfg.get("sonar_stop", 0.20))
 
         cc = cfg["camera"]
         self.camera = None
@@ -127,6 +130,37 @@ class Robot:
         self.sonar.update(s.t, s.idx, s.mm)
         if self.slam:
             self.slam.push_sonar(s)
+        # Phản ứng ngay với số đo mới (không chờ lệnh lái kế tiếp, web 10 Hz / goto 20 Hz): trần tốc độ hạ xuống
+        # dưới tốc độ đang gửi thì gửi lại lệnh đã hạ. Chỉ hạ, không tăng (tăng lại theo lệnh kế tiếp).
+        v, t = self.cmd
+        if v != 0 and self.link:
+            vc, cap = self._sonar_limit(v)
+            if abs(vc) < abs(v) - 1e-4:
+                self.cmd = (vc, t)
+                self.sonar_cap = cap
+                self.link.set_velocity(vc, t)
+
+    def _sonar_limit(self, v: float) -> tuple:
+        """(v sau khi áp trần siêu âm theo chiều đang chạy, trần hoặc None). Vùng chậm [stop, slow]: giảm tuyến tính
+        xuống max_speed × sonar_min_frac; dưới stop: 0 ngay (dừng dứt khoát, không bò dần tới vật)."""
+        if v == 0 or self.sonar.geom is None or not self.sonar.geom.sensors:
+            return v, None
+        mv = self.drive_cfg["max_speed"]
+        stop, slow = self.drive_cfg.get("sonar_stop", 0.20), self.drive_cfg.get("sonar_slow", 0.55)
+        frac = self.drive_cfg.get("sonar_min_frac", 0.35)
+        clear, ok = self.front_clear(1 if v > 0 else -1)
+        if not math.isfinite(clear):
+            cap = mv
+        elif clear <= stop:
+            cap = 0.0
+        else:
+            u = max(0.0, min(1.0, (clear - stop) / max(1e-3, slow - stop)))
+            cap = mv * (frac + (1 - frac) * u)
+        if not ok:
+            cap = min(cap, 0.5 * mv)   # thiếu số đo / cảm biến lỗi: chạy chậm
+        if abs(v) > cap:
+            return math.copysign(cap, v), cap
+        return v, None
 
     def _on_sonar_geom(self, raw: bytes) -> None:
         if self.sonar.geom is None or raw != getattr(self, "_geom_raw", None):
@@ -135,9 +169,9 @@ class Robot:
         if self.slam:
             self.slam.push_sonar_geom(raw)
 
-    def front_clear(self) -> tuple:
-        """(khoảng trống phía trước m, đủ dữ liệu)"""
-        return self.sonar.clearance(self.drive_cfg.get("sonar_corridor", 0.15))
+    def front_clear(self, direction: int = 1) -> tuple:
+        """(khoảng trống m theo chiều chạy: +1 tiến, −1 lùi, đủ dữ liệu)"""
+        return self.sonar.clearance(self.drive_cfg.get("sonar_corridor", 0.15), direction=direction)
 
     def _on_frame(self, t: float, gray) -> None:
         if self.slam:
@@ -170,6 +204,26 @@ class Robot:
         if self.loop and self.outbox is not None:
             self.loop.call_soon_threadsafe(self.outbox.put_nowait,
                                            {"type": "event", "level": level, "msg": msg, "voice": voice})
+
+    def _load_ui_state(self) -> dict:
+        try:
+            return json.loads(self._ui_state_file.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def set_voice_enabled(self, on: bool) -> None:
+        self.voice_enabled = bool(on)
+        if not on and self.voice:
+            self.voice.cancel("giọng nói bị tắt trên web")
+            if self.cmd_source == "voice" and self.cmd != (0.0, 0.0):
+                self.drive(0.0, 0.0, source="voice")
+        try:
+            st = self._load_ui_state()
+            st["voice_enabled"] = self.voice_enabled
+            self._ui_state_file.parent.mkdir(parents=True, exist_ok=True)
+            self._ui_state_file.write_text(json.dumps(st))
+        except OSError as e:
+            print("ui_state:", e)
 
     def web_busy(self) -> Optional[str]:
         """Web đang điều khiển -> lý do (lệnh giọng nói bị từ chối)."""
@@ -205,16 +259,9 @@ class Robot:
             v, t = 0.0, 0.0
         v = max(-mv, min(mv, v)) if math.isfinite(v) else 0.0
         t = max(-mt, min(mt, t)) if math.isfinite(t) else 0.0
-        # Siêu âm: giảm tốc khi TIẾN theo khoảng trống phía trước (mọi nguồn lệnh: web, goto, giọng nói)
-        self.sonar_cap = None
-        if v > 0 and self.sonar.geom is not None and self.sonar.geom.sensors:
-            stop, slow = self.drive_cfg.get("sonar_stop", 0.15), self.drive_cfg.get("sonar_slow", 0.50)
-            clear, ok = self.front_clear()
-            cap = mv * max(0.0, min(1.0, (clear - stop) / max(1e-3, slow - stop))) if math.isfinite(clear) else mv
-            if not ok:
-                cap = min(cap, 0.5 * mv)   # thiếu số đo / cảm biến lỗi: chạy chậm
-            if v > cap:
-                v, self.sonar_cap = cap, cap
+        # Siêu âm: giảm tốc theo khoảng trống phía đang chạy (tiến: cảm biến trước, lùi: cảm biến sau),
+        # cho mọi nguồn lệnh: web, goto, giọng nói
+        v, self.sonar_cap = self._sonar_limit(v)
         self.cmd = (v, t)
         self.cmd_source = source
         self.last_drive = time.monotonic()
@@ -355,16 +402,18 @@ class Robot:
         g = self.sonar.geom
         if g is not None:
             rd = self.sonar.readings()
-            clear, ok = self.front_clear()
+            clear, ok = self.front_clear(1)
+            clear_r, ok_r = self.front_clear(-1)
             sonar = {"geom": g.to_json(), "max_range": g.max_range,
                      "mm": [rd[k][1] if k in rd else None for k in range(len(g.sensors))],
                      "age": [round(rd[k][0], 2) if k in rd else None for k in range(len(g.sensors))],
-                     "clear": round(clear, 3) if math.isfinite(clear) else None, "ok": ok,
+                     "clear": round(clear, 3) if math.isfinite(clear) else None, "ok": ok and ok_r,
+                     "clear_rear": round(clear_r, 3) if math.isfinite(clear_r) else None,
                      "faults": self.sonar.faults(), "fw_stop": self.sonar.blocked_fw,
                      "cap": None if self.sonar_cap is None else round(self.sonar_cap, 3)}
         return {"type": "state", "robot": robot, "camera": cam, "slam": self.slam.info() if self.slam else None,
                 "sonar": sonar,
-                "voice": self.voice.info(time.monotonic()) if self.voice else None}
+                "voice": dict(self.voice.info(time.monotonic()), enabled=self.voice_enabled) if self.voice else None}
 
 
 # =============================================================== web server
@@ -451,6 +500,11 @@ def make_app(robot: Robot) -> web.Application:
                     robot.drive(m.get("v", 0.0), m.get("t", 0.0))
                 elif kind == "stop":
                     robot.stop()
+                elif kind == "voice_enable":
+                    robot.set_voice_enabled(bool(m.get("on", True)))
+                    await ws.send_json({"type": "reply", "cmd": kind, "ok": True,
+                                        "msg": "Đã BẬT nhận lệnh giọng nói" if robot.voice_enabled
+                                        else "Đã TẮT nhận lệnh giọng nói"})
                 elif kind == "goto":
                     try:
                         x, y = float(m["x"]), float(m["y"])
@@ -567,6 +621,10 @@ def make_app(robot: Robot) -> web.Application:
                     vo.st.listening_t, vo.st.partial = 0.0, ""
                     robot.emit("info", f"🎤 Nghe: “{vo.st.heard['text']}”" + (f" → {', '.join(cmds)}" if cmds else ""),
                                voice=False)
+                elif kind in ("move", "turn", "stop") and not robot.voice_enabled:
+                    await ws.send_json({"type": "reply", "cmd": kind, "ok": False,
+                                        "msg": "Điều khiển giọng nói đang TẮT trên web"})
+                    robot.emit("warn", "🎤 Bỏ qua lệnh giọng nói (đang tắt trên web)", voice=False)
                 elif kind in ("move", "turn", "stop"):
                     ok, text = vo.submit(m, robot.web_busy())
                     if kind == "stop" and robot.slam and robot.slam.nav_active():

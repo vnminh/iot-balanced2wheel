@@ -5,10 +5,11 @@ rồi nạp lại ESP32. Khung SONAR_GEOM (little-endian):
     u8 version (=1) · u8 count · u16 max_range_mm
     count lần: i16 x_mm · i16 y_mm · i16 yaw_cdeg (0,01°, + = trái) · u8 half_deg · u16 stop_mm
 
-Khoảng trống phía trước (dùng chung công thức với slam_node, pi/slam/src/obstacle_grid.cpp):
+Khoảng trống theo chiều chạy (dùng chung công thức với slam_node, pi/slam/src/obstacle_grid.cpp):
     vật có thể nằm ở bất kỳ đâu trên cung tại khoảng cách d trong chùm ±half -> lấy các điểm trên cung nằm
-    trong hành lang thân xe (|y| ≤ corridor, x > 0); khoảng trống = x nhỏ nhất − mép trước (x lớn nhất của các
-    cảm biến). An toàn trước: chưa biết vật ở đâu trên cung thì coi là ở chỗ gần nhất.
+    trong hành lang thân xe (|y| ≤ corridor) và ở phía đang chạy (x > 0 khi tiến, x < 0 khi lùi); khoảng trống =
+    |x| nhỏ nhất − mép xe phía đó (|x| lớn nhất của các cảm biến phía đó). An toàn trước: chưa biết vật ở đâu trên
+    cung thì coi là ở chỗ gần nhất.
 """
 from __future__ import annotations
 
@@ -59,21 +60,29 @@ class SonarGeometry:
                 for s in self.sensors]
 
 
-def front_clearance(geom: SonarGeometry, dists: dict, corridor: float) -> float:
-    """dists: {idx: d (m)} chỉ gồm số đo hợp lệ có vang. Trả khoảng trống phía trước (m), inf nếu không thấy gì."""
-    if not geom.sensors:
+def facing(s: SonarSensor, direction: int) -> bool:
+    """Cảm biến nhìn về phía chạy: direction > 0 = tới trước (|hướng| < 90°), < 0 = ra sau."""
+    return (math.cos(s.yaw) > 0) == (direction > 0)
+
+
+def front_clearance(geom: SonarGeometry, dists: dict, corridor: float, direction: int = 1) -> float:
+    """dists: {idx: d (m)} chỉ gồm số đo hợp lệ có vang. Trả khoảng trống (m) theo chiều direction (+1 tiến, −1 lùi),
+    inf nếu không thấy gì / không có cảm biến nhìn về phía đó."""
+    sg = 1 if direction > 0 else -1
+    side = [s for s in geom.sensors if facing(s, sg)]
+    if not side:
         return math.inf
-    front = max(s.x for s in geom.sensors)
+    edge = max(sg * s.x for s in side)
     best = math.inf
     for k, d in dists.items():
-        if k >= len(geom.sensors) or d is None or d <= 0:
+        if k >= len(geom.sensors) or d is None or d <= 0 or not facing(geom.sensors[k], sg):
             continue
         s = geom.sensors[k]
         for i in range(9):   # 9 điểm trên cung
             a = s.yaw - s.half + 2 * s.half * i / 8
             px, py = s.x + d * math.cos(a), s.y + d * math.sin(a)
-            if px > 0 and abs(py) <= corridor:
-                best = min(best, px - front)
+            if sg * px > 0 and abs(py) <= corridor:
+                best = min(best, sg * px - edge)
     return max(0.0, best) if math.isfinite(best) else math.inf
 
 
@@ -108,21 +117,29 @@ class SonarState:
         with self._lock:
             return {k: (now - t, mm) for k, (t, mm) in self._last.items()}
 
-    def clearance(self, corridor: float, now: float | None = None) -> tuple[float, bool]:
-        """(khoảng trống m, đủ dữ liệu). Thiếu dữ liệu (chưa có bảng / số đo cũ / cảm biến lỗi) -> (inf, False)."""
+    def clearance(self, corridor: float, now: float | None = None, direction: int = 1) -> tuple[float, bool]:
+        """(khoảng trống m theo chiều direction, đủ dữ liệu). Chỉ xét cảm biến nhìn về phía đó. Thiếu dữ liệu (chưa có
+        bảng / số đo cũ / cảm biến lỗi) -> ok = False. Không có cảm biến nào nhìn về phía đó -> (inf, True)."""
         g = self.geom
         if g is None or not g.sensors:
             return math.inf, False
+        sg = 1 if direction > 0 else -1
+        idx = [k for k, s in enumerate(g.sensors) if facing(s, sg)]
+        if not idx:
+            return math.inf, True
+        rd = self.readings(now)
         dists, ok = {}, True
-        for k, (age, mm) in self.readings(now).items():
+        for k in idx:
+            if k not in rd:
+                ok = False
+                continue
+            age, mm = rd[k]
             if age > self.fresh_s or mm == FAULT:
                 ok = False
                 continue
             if mm != NO_ECHO:
                 dists[k] = mm / 1000.0
-        if len(self.readings(now)) < len(g.sensors):
-            ok = False
-        return front_clearance(g, dists, corridor), ok
+        return front_clearance(g, dists, corridor, sg), ok
 
     def faults(self) -> list:
         return [k for k, (_, mm) in self.readings().items() if mm == FAULT]

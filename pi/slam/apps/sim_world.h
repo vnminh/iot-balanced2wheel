@@ -38,9 +38,11 @@ struct SimParams {
   unsigned seed = 1;             // nhiễu
   unsigned tex_seed = 1;         // hoa văn trần (giữ nguyên giữa các pha = cùng một căn phòng)
   std::vector<std::pair<double, double>> stuck;     // khoảng thời gian bánh kẹt (xe đứng yên, bánh báo chạy)
-  // Siêu âm giả lập: đóng vai ESP32 (bảng vị trí gửi bằng bản ghi 'G', giống SONAR_SENSORS mặc định)
+  // Siêu âm giả lập: đóng vai ESP32 (bảng vị trí gửi bằng bản ghi 'G', giống SONAR_SENSORS mặc định:
+  // khung tròn R = 70 mm, 3 trước 0°/±36°, 2 sau ±162°)  {x m, y m, hướng °, nửa góc chùm °}
   bool sonar = true;
-  std::vector<std::array<double, 4>> sonar_mount = {{0.08, 0.05, 40, 15}, {0.09, 0.0, 0, 15}, {0.08, -0.05, -40, 15}};
+  std::vector<std::array<double, 4>> sonar_mount = {{0.057, 0.041, 36, 15}, {0.070, 0.0, 0, 15}, {0.057, -0.041, -36, 15},
+                                                    {-0.067, 0.021, 162, 15}, {-0.067, -0.021, -162, 15}};
   double sonar_range = 2.0, sonar_period = 0.022, sonar_noise = 0.005;
   std::vector<SimBox> boxes;
 };

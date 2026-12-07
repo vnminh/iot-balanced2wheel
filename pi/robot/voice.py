@@ -8,7 +8,7 @@ Không cần bản đồ / định vị SLAM.
   - Web đang lái tay (có lệnh trong `web_hold_s` gần đây) hoặc goto/mission đang chạy -> từ chối lệnh giọng nói.
   - Web gửi lái tay / dừng / goto / mission -> huỷ ngay lệnh giọng nói đang chạy và hàng đợi.
   - "dừng" bằng giọng nói: huỷ lệnh giọng nói và cả goto/mission (an toàn), không chặn được phím web đang giữ.
-Vật cản: lệnh TIẾN gặp vật trong khoảng stop_dist phía trước (siêu âm) thì dừng ngay và báo quãng đã đi.
+Vật cản: lệnh TIẾN / LÙI gặp vật trong khoảng stop_dist phía trước / phía sau (siêu âm) thì dừng ngay và báo quãng đã đi.
 """
 from __future__ import annotations
 
@@ -249,11 +249,12 @@ class VoiceControl:
             self._finish("", "info", now)
             return
         # không tiến triển -> kẹt / trượt
-        if m.op == "move" and m.target > 0 and self.front_clear is not None:
-            clear, _ = self.front_clear()
+        if m.op == "move" and self.front_clear is not None:
+            sg = 1 if m.target > 0 else -1
+            clear, _ = self.front_clear(sg)
             if clear < self.stop_dist + 0.01:
-                self._finish(f"Dừng lệnh giọng nói: vật cản phía trước {clear * 100:.0f} cm "
-                             f"(đã đi {(dist - m.start_dist) * 100:.0f}/{m.target * 100:.0f} cm)", "warn", now)
+                self._finish(f"Dừng lệnh giọng nói: vật cản phía {'trước' if sg > 0 else 'sau'} {clear * 100:.0f} cm "
+                             f"(đã đi {abs(dist - m.start_dist) * 100:.0f}/{abs(m.target) * 100:.0f} cm)", "warn", now)
                 return
         if prog < m.best - unit_tol:
             m.best, m.best_t = prog, now

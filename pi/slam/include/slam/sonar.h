@@ -33,8 +33,9 @@ struct SonarGeometry {
   static bool parse(const uint8_t *d, size_t n, SonarGeometry &out);
 };
 
-// Khoảng trống phía trước (m): điểm trên cung tại d nằm trong hành lang |y| ≤ corridor, x > 0; trừ mép trước
-// (x lớn nhất của các cảm biến). dists[k] ≤ 0 = bỏ qua. Không thấy gì -> +inf. Cùng công thức robot/sonar.py.
-double frontClearance(const SonarGeometry &g, const std::vector<double> &dists, double corridor);
+// Khoảng trống (m) theo chiều dir (+1 tiến, −1 lùi), chỉ xét cảm biến nhìn về phía đó: điểm trên cung tại d nằm
+// trong hành lang |y| ≤ corridor và ở phía đó; trừ mép xe phía đó (|x| lớn nhất của các cảm biến phía đó).
+// dists[k] ≤ 0 = bỏ qua. Không thấy gì / không có cảm biến phía đó -> +inf. Cùng công thức robot/sonar.py.
+double frontClearance(const SonarGeometry &g, const std::vector<double> &dists, double corridor, int dir = 1);
 
 }  // namespace slam

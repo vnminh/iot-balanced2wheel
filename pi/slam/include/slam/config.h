@@ -100,6 +100,9 @@ struct PlannerCfg {
   double edge_weight = 2.0;
   double waypoint_spacing = 0.15;
   double max_snap = 1.0;
+  // > 0: ô chỉ thuộc footprint (thân xe đã quét qua, ngoài center_layer) cũng đi được, chi phí ×(1 + footprint_cost).
+  // Nối các đoạn quỹ đạo song song / lần lập bản đồ khác nhau mà trên ảnh nhìn liền nhau. 0 = tắt.
+  double footprint_cost = 4.0;
 };
 
 struct ControllerCfg {
@@ -120,9 +123,10 @@ struct ControllerCfg {
   double max_pitch_deg = 20;
   double max_pitch_rate = 3.0;
   // Vật cản (siêu âm): giảm tốc theo khoảng trống phía trước, bị chặn -> quét, chờ, chạy lại A*
-  double stop_dist = 0.15;         // m khoảng trống: v = 0 khi tiến
-  double slow_dist = 0.50;         // m: bắt đầu giảm tốc
-  double hold_block_s = 1.0;       // siêu âm giữ xe đứng lâu hơn -> coi như bị chặn
+  double stop_dist = 0.20;         // m khoảng trống: v = 0 khi tiến (dừng DỨT KHOÁT, không bò dần tới 0)
+  double slow_dist = 0.55;         // m: bắt đầu giảm tốc
+  double slow_min_frac = 0.35;     // trong vùng chậm tốc độ giảm tuyến tính xuống còn v_max × đây, tới stop_dist thì 0
+  double hold_block_s = 0.3;       // siêu âm giữ xe đứng lâu hơn -> coi như bị chặn
   double scan_deg = 25;            // quét ±góc tại chỗ khi bị chặn (log-odds thấy rõ vật lệch bên nào)
   double block_wait_s = 3.0;       // chờ vật tạm tự đi trước khi tìm đường khác
   double replan_retry_s = 2.0;
@@ -136,6 +140,8 @@ struct SonarCfg {
   double max_pitch_deg = 8;        // thân chúi hơn -> chùm có thể quét sàn: bỏ số đo
   double gate_move = 0.03;         // m: chỉ cập nhật lưới khi cảm biến đã dời...
   double gate_turn_deg = 3;        // ... hoặc xoay từ lần cập nhật trước (số đo đứng yên không độc lập)
+  double gate_time = 0.3;          // s: xe đứng yên vẫn nhận số đo TRÚNG gần (≤ gate_hit_range) mỗi chừng này giây,
+  double gate_hit_range = 0.8;     // để vật vừa chắn trước mặt xe được xác nhận nhanh (0 = tắt)
   double fresh_s = 0.5;            // số đo cũ hơn không dùng cho khoảng trống phía trước
   double corridor = 0.15;          // m nửa bề rộng hành lang thân xe (thân 0,10 + dự phòng)
 };
@@ -151,7 +157,8 @@ struct ObstacleCfg {
   double temp_tau = 25.0;          // s: lớp tạm quên dần
   double temp_window = 3.0;        // m nửa cạnh cửa sổ lớp tạm quanh xe
   bool static_layer = true;        // ghi lớp tĩnh khi tạo / mở rộng bản đồ
-  double inflate = 0.15;           // m phình ô vật cản (thân 0,10 + dự phòng)
+  double inflate = 0.12;           // m phình ô vật cản (thân 0,10 + dự phòng). Lớn quá thì vật cản sát chỗ xe từng
+                                   // đi lấp mất hành lang đã đi (center_layer chỉ rộng ~15 cm)
   double check_ahead = 1.0;        // m đường phía trước để kiểm tra bị chặn
   double replan_start_snap = 0.30; // m: điểm đầu khi lập lại đường được dời tối đa
 };

@@ -63,6 +63,10 @@
   #voiceBox .vc { color: #c792ff; font-weight: 600; }
   #voiceBox .vbar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.07); overflow: hidden; }
   #voiceBox .vbar b { display: block; height: 100%; background: #c792ff; width: 0; transition: width .1s; }
+  #voiceBox .vtog { font: 600 10.5px system-ui; letter-spacing: .04em; text-transform: none; padding: 2px 8px; border-radius: 999px;
+    cursor: pointer; border: 1px solid rgba(199,146,255,.55); background: rgba(199,146,255,.14); color: #c792ff; }
+  #voiceBox .vtog.off { border-color: var(--line); background: transparent; color: var(--muted); }
+  #voiceBox.off .vt, #voiceBox.off .vc { opacity: .5; }
 
   /* ---------- cảnh báo ---------- */
   #warns { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 9; display: flex;
@@ -289,7 +293,7 @@
         <span>Ảnh nhận / xử lý / bỏ</span><span id="kImg">—</span>
         <span>IMU / UART</span><span id="kImu">—</span>
         <span>Số bước T / P</span><span id="kSteps">—</span>
-        <span>Siêu âm (cm) / trống trước</span><span id="kSonar">—</span>
+        <span>Siêu âm (cm) / khoảng trống</span><span id="kSonar">—</span>
         <span>Vật cản tĩnh / tạm / replan</span><span id="kObst">—</span>
       </div>
     </div>
@@ -497,12 +501,32 @@
 
   // kéo / phóng to / bấm đặt điểm
   let drag = null; const touches = new Map();
+  // Soạn nhiệm vụ: kéo thả từng điểm (chỉ khi chưa chạy). Trả về chỉ số điểm dưới con trỏ hoặc -1
+  const canEditMission = () => missionMode && !runMission() && !NAV_ACTIVE.includes(nav.state);
+  function missionHit(clientX, clientY) {
+    if (!canEditMission()) return -1;
+    const rc = canvas.getBoundingClientRect(), px = clientX - rc.left, py = clientY - rc.top;
+    let best = -1, bd = 16;   // px: bán kính bấm trúng (điểm vẽ r = 10)
+    missionPts.forEach((q, i) => { const [sx, sy] = toScreen(q.x, q.y), d = Math.hypot(sx - px, sy - py); if (d <= bd) { bd = d; best = i; } });
+    return best;
+  }
+  let ptDrag = null;   // { id, i, moved }
   canvas.addEventListener("pointerdown", (e) => {
     if (vMap.classList.contains("pip")) return;
-    canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]);
+    canvas.setPointerCapture(e.pointerId);
+    const hit = touches.size === 0 ? missionHit(e.clientX, e.clientY) : -1;
+    if (hit >= 0) { ptDrag = { id: e.pointerId, i: hit, moved: false }; canvas.style.cursor = "grabbing"; return; }
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
     drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, dist: null, scale: view.scale, t: performance.now(), moved: false, multi: touches.size > 1 };
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (ptDrag && e.pointerId === ptDrag.id) {
+      if (!canEditMission() || !missionPts[ptDrag.i]) { ptDrag = null; return; }
+      const rc = canvas.getBoundingClientRect(), [x, y] = toWorld(e.clientX - rc.left, e.clientY - rc.top);
+      missionPts[ptDrag.i] = { x, y }; ptDrag.moved = true; needDraw = true;
+      return;
+    }
+    if (!drag && !touches.size) { canvas.style.cursor = missionHit(e.clientX, e.clientY) >= 0 ? "grab" : ""; return; }
     if (!drag || !touches.has(e.pointerId)) return;
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touches.size === 2) {
@@ -518,6 +542,10 @@
     needDraw = true;
   });
   const endDrag = (e) => {
+    if (ptDrag && e.pointerId === ptDrag.id) {
+      if (ptDrag.moved) { const q = missionPts[ptDrag.i]; if (q) toast(`Điểm ${ptDrag.i + 1} → (${fmt(q.x, 2)}, ${fmt(q.y, 2)})`); renderGoto(); }
+      ptDrag = null; canvas.style.cursor = ""; needDraw = true; return;
+    }
     if (drag && !drag.moved && !drag.multi && touches.size === 1 && performance.now() - drag.t < 600 && e.type === "pointerup") {
       const rc = canvas.getBoundingClientRect();
       onMapTap(...toWorld(e.clientX - rc.left, e.clientY - rc.top));
@@ -584,7 +612,7 @@
       for (const q of missionPts) { if (prev) L += Math.hypot(q.x - prev.x, q.y - prev.y); prev = q; }
       $("gTitle").textContent = "Nhiệm vụ";
       $("gMain").textContent = missionPts.length ? `${missionPts.length} điểm · ~${fmt(L, 1)} m đường thẳng` : "Chưa có điểm";
-      $("gSub").textContent = why || `Bấm vào bản đồ để thêm điểm theo thứ tự (Backspace: xoá điểm cuối). Xe chạm lần lượt từng điểm, chỉ đi trong vùng đã đi. ${speeds}.`;
+      $("gSub").textContent = why || `Bấm vào bản đồ để thêm điểm theo thứ tự, kéo thả một điểm để dời nó (Backspace: xoá điểm cuối). Xe chạm lần lượt từng điểm, chỉ đi trong vùng đã đi. ${speeds}.`;
       const b = `<button class="btn primary" data-g="mstart" ${missionPts.length && !why ? "" : "disabled"}>Bắt đầu</button>` +
         `<button class="btn" data-g="mundo" ${missionPts.length ? "" : "disabled"}>Xoá điểm cuối</button>` +
         `<button class="btn" data-g="mclear" ${missionPts.length ? "" : "disabled"}>Xoá hết</button><button class="btn" data-g="mexit">Thoát</button>`;
@@ -825,11 +853,14 @@
   // Giọng nói: web luôn được ưu tiên (bấm phím / goto huỷ lệnh giọng nói)
   function renderVoice(vo) {
     if (!vo) { chip("cVoice", "", "Mic tắt"); $("voiceBox").hidden = true; return; }
-    chip("cVoice", !vo.connected ? "bad" : vo.listening ? "listen" : "ok",
-      !vo.connected ? "Mic: chưa chạy" : vo.listening ? "Mic: đang nghe…" : vo.current ? "Mic: " + esc(vo.current.desc) : "Mic sẵn sàng");
-    let h = "";
+    const on = vo.enabled !== false;
+    chip("cVoice", !on ? "" : !vo.connected ? "bad" : vo.listening ? "listen" : "ok",
+      !on ? "Mic: TẮT trên web" : !vo.connected ? "Mic: chưa chạy" : vo.listening ? "Mic: đang nghe…" : vo.current ? "Mic: " + esc(vo.current.desc) : "Mic sẵn sàng");
+    // Luôn hiện ô giọng nói (có nút bật / tắt nhận lệnh); tắt thì vẫn hiện câu nghe được nhưng xe không làm theo
+    let h = `<div class="vh"><span>Giọng nói${vo.connected ? "" : " · chưa kết nối"}</span>` +
+      `<button class="vtog ${on ? "" : "off"}" data-v="toggle" title="${on ? "Bấm để xe KHÔNG nhận lệnh giọng nói" : "Bấm để nhận lại lệnh giọng nói"}">${on ? "● Nhận lệnh" : "○ Đã tắt"}</button></div>`;
+    if (!on) h += `<div class="hint">Không nhận lệnh giọng nói (đang tắt)</div>`;
     if (vo.connected || vo.current || (vo.heard && vo.heard.text)) {
-      h += `<div class="vh"><span>Giọng nói</span><span>${vo.connected ? "" : "chưa kết nối"}</span></div>`;
       if (vo.listening && vo.partial) h += `<div class="vt">≈ ${esc(vo.partial)}</div>`;
       else if (vo.heard && vo.heard.text) {
         const hd = vo.heard;
@@ -843,9 +874,16 @@
       } else if (vo.last) h += `<div class="hint">${esc(vo.last)}</div>`;
       if (vo.queue && vo.queue.length) h += `<div class="hint">Chờ: ${vo.queue.map(esc).join(" → ")}</div>`;
     }
-    $("voiceBox").hidden = !h;
+    $("voiceBox").hidden = false;
+    $("voiceBox").classList.toggle("off", !on);
     if ($("voiceBox").dataset.k !== h) { $("voiceBox").innerHTML = h; $("voiceBox").dataset.k = h; }
   }
+  $("voiceBox").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v=toggle]");
+    if (!b) return;
+    const on = !(S && S.voice && S.voice.enabled !== false);
+    send({ type: "voice_enable", on });
+  });
 
   function onState(m) {
     S = m;
@@ -909,7 +947,8 @@
     $("kSteps").textContent = r.steps ? `${r.steps[0]} / ${r.steps[1]}` : "—";
     { const so = m.sonar;
       $("kSonar").textContent = so ? so.mm.map((v) => v === null ? "—" : v === 65535 ? "lỗi" : v === 0 ? "∞" : fmt(v / 10, 0)).join(" / ") +
-        ` · ${so.clear === null ? "∞" : fmt(so.clear * 100, 0) + " cm"}${so.cap !== null ? " · giảm tốc" : ""}` : "—";
+        ` · trước ${so.clear === null ? "∞" : fmt(so.clear * 100, 0)} / sau ${so.clear_rear === null || so.clear_rear === undefined ? "∞" : fmt(so.clear_rear * 100, 0)} cm` +
+        `${so.cap !== null ? " · giảm tốc" : ""}` : "—";
       const ss = sl.sonar;
       $("kObst").textContent = ss ? `${ss.static} / ${ss.temp} ô · ${(sl.nav && sl.nav.replans) || 0}` : "—"; }
     renderGoto();

@@ -100,6 +100,8 @@ planner:
   edge_weight: 2.0
   waypoint_spacing: 0.15
   max_snap: 1.0            # m: đích xa vùng đã đi hơn thì từ chối
+  footprint_cost: 4.0      # >0: vùng thân xe đã quét (ngoài đường tâm) cũng đi được, đắt hơn ×(1+đây): nối các
+                           # đoạn quỹ đạo song song / các lần lập bản đồ mà ảnh nhìn liền nhau. 0 = chỉ đường tâm
 
 controller:
   rate_hz: 20
@@ -122,9 +124,10 @@ controller:
   max_pitch_deg: 20
   max_pitch_rate: 3.0
   # vật cản (siêu âm)
-  stop_dist: 0.15          # m khoảng trống phía trước: không cho tiến (firmware còn dừng khẩn riêng)
-  slow_dist: 0.50          # m: giảm tốc tuyến tính từ đây tới stop_dist
-  hold_block_s: 1.0        # siêu âm giữ xe đứng lâu hơn -> trạng thái "bị chặn"
+  stop_dist: 0.20          # m khoảng trống phía trước: v = 0 NGAY (firmware còn dừng khẩn riêng ở ~0,17 m)
+  slow_dist: 0.55          # m: từ đây giảm tốc tuyến tính ...
+  slow_min_frac: 0.35      # ... xuống còn v_max × đây, tới stop_dist thì dừng dứt khoát (không bò dần)
+  hold_block_s: 0.3        # siêu âm giữ xe đứng lâu hơn -> trạng thái "bị chặn"
   scan_deg: 25             # bị chặn: quét ±25° tại chỗ cho lưới log-odds thấy rõ vật
   block_wait_s: 3.0        # chờ vật tạm tự đi rồi mới tìm đường khác
   replan_retry_s: 2.0
@@ -138,6 +141,8 @@ sonar:
   max_pitch_deg: 8         # thân chúi hơn -> chùm có thể quét sàn: bỏ số đo
   gate_move: 0.03          # m / độ: chỉ đưa số đo vào lưới khi cảm biến đã dời / xoay từ lần trước
   gate_turn_deg: 3
+  gate_time: 0.3           # s: đứng yên vẫn nhận số đo TRÚNG gần mỗi chừng này -> vật mới chắn được xác nhận nhanh
+  gate_hit_range: 0.8      # m
   fresh_s: 0.5
   corridor: 0.15           # m nửa bề rộng hành lang thân xe khi tính khoảng trống phía trước
 
@@ -157,7 +162,8 @@ obstacles:
   temp_tau: 25.0           # s: lớp tạm (lúc chạy) quên dần
   temp_window: 3.0         # m nửa cạnh vùng lớp tạm quanh xe
   static_layer: true       # khi tạo / mở rộng bản đồ: ghi lớp tĩnh (neo keyframe), lưu cùng bản đồ
-  inflate: 0.15            # m phình ô vật cản trước khi đưa cho A*
+  inflate: 0.12            # m phình ô vật cản trước khi đưa cho A* (thân 0,10 + 2 cm). Lớn hơn thì vật cản sát
+                           # chỗ xe từng đi lấp mất hành lang đã đi -> "hai vùng tách rời"
   check_ahead: 1.0         # m đường phía trước để kiểm tra "bị chặn"
   replan_start_snap: 0.30
 

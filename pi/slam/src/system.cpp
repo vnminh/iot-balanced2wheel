@@ -546,9 +546,15 @@ bool SlamSystem::planRoute(const TraversedGrid &g0, const Pose2 &start, const st
   // Vùng đi được = vùng đã đi trừ ô vật cản (tĩnh + tạm) đã phình
   TraversedGrid g = g0;
   const std::vector<Eigen::Vector2d> &obst = obstaclePointsMap();
-  if (!g.empty() && !obst.empty()) {
+  const bool masked = !g.empty() && !obst.empty();
+  if (masked) {
+    const cv::Mat m = obstacleMask(g, obst, cfg_.obstacles.inflate);
     g.center = g0.center.clone();
-    g.center.setTo(0, obstacleMask(g, obst, cfg_.obstacles.inflate));
+    g.center.setTo(0, m);
+    if (!g0.footprint.empty() && g0.footprint.size() == m.size()) {
+      g.footprint = g0.footprint.clone();
+      g.footprint.setTo(0, m);
+    }
   }
   r = Route();
   Eigen::Vector2d from = start.t();
@@ -557,6 +563,10 @@ bool SlamSystem::planRoute(const TraversedGrid &g0, const Pose2 &start, const st
     if (!p.ok) {
       why = p.why;
       bad_leg = int(k);
+      // Bỏ vật cản mà đi được -> chính vật cản (siêu âm) chặn: nói rõ để người dùng xoá nếu là vật cản ma
+      if (masked && planPath(g0, from, goals[k], cfg_.planner, cfg_.grid.center_tolerance, k == 0 ? start_snap : -1).ok)
+        why = "Vật cản siêu âm chặn hết lối (" + why +
+              "). Nếu là vật cản ma: dùng công cụ Xoá vật cản (phím E) trên bản đồ";
       return false;
     }
     for (const auto &w : p.waypoints)
@@ -636,12 +646,18 @@ void SlamSystem::onSonar(const SonarRecord &r) {
   const SonarSensor &ss = sonar_geom_.sensors[r.idx];
   const Pose2 sensor = interp(r.t).odom * ss.mount;
   // Cổng: số đo khi cảm biến đứng yên lặp lại đúng một cung, không độc lập -> chỉ nhận khi đã dời / xoay
+  // Ngoại lệ: số đo TRÚNG gần khi đứng yên vẫn nhận, thưa theo gate_time (vật vừa chắn trước mặt xe đang dừng)
   if (sl.has_int) {
     const Pose2 dlt = Pose2::between(sl.last_int, sensor);
-    if (std::hypot(dlt.x, dlt.y) < cfg_.sonar.gate_move && std::fabs(dlt.th) < deg2rad(cfg_.sonar.gate_turn_deg)) return;
+    const bool moved =
+        std::hypot(dlt.x, dlt.y) >= cfg_.sonar.gate_move || std::fabs(dlt.th) >= deg2rad(cfg_.sonar.gate_turn_deg);
+    const bool near_hit = cfg_.sonar.gate_time > 0 && r.mm != SONAR_NO_ECHO &&
+                          r.mm / 1000.0 <= cfg_.sonar.gate_hit_range && r.t - sl.t_int >= cfg_.sonar.gate_time;
+    if (!moved && !near_hit) return;
   }
   sl.has_int = true;
   sl.last_int = sensor;
+  sl.t_int = r.t;
   const double d = r.mm == SONAR_NO_ECHO ? 0.0 : r.mm / 1000.0;
   temp_.integrate(sensor, ss.half, d, sonar_geom_.max_range, r.t, lop_);
   obst_cache_t_ = -1e9;

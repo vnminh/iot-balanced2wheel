@@ -51,6 +51,30 @@ TEST(Sonar, GeometryParseAndClearance) {
   // Cảm biến bên thấy vật sát (15 cm): có điểm trong hành lang
   EXPECT_LT(frontClearance(g, {0.15, -1, -1}, 0.15), 0.15);
   EXPECT_FALSE(SonarGeometry::parse(raw, 10, g));   // thiếu byte
+  // Bố trí 3 trước không có cảm biến sau: khoảng trống khi lùi = không biết (inf)
+  EXPECT_TRUE(std::isinf(frontClearance(g, {0.2, 0.2, 0.2}, 0.15, -1)));
+}
+
+TEST(Sonar, RearClearanceFiveSensors) {
+  // 5 cảm biến trên khung tròn R = 70 mm: 3 trước (0°, ±36°), 2 sau (±162°)
+  SonarGeometry g;
+  auto add = [&](double x, double y, double yaw) {
+    SonarSensor s;
+    s.mount = Pose2(x, y, deg2rad(yaw));
+    s.half = deg2rad(15);
+    g.sensors.push_back(s);
+  };
+  add(0.057, 0.041, 36); add(0.070, 0, 0); add(0.057, -0.041, -36); add(-0.067, 0.021, 162); add(-0.067, -0.021, -162);
+  // Vật sau lưng 30 cm (hai cảm biến sau cùng thấy): lùi bị giới hạn, tiến thì không
+  const std::vector<double> d{-1, -1, -1, 0.30, 0.30};
+  const double rear = frontClearance(g, d, 0.15, -1);
+  EXPECT_GT(rear, 0.25);
+  EXPECT_LT(rear, 0.31);
+  EXPECT_TRUE(std::isinf(frontClearance(g, d, 0.15, +1)));
+  // Vật trước mặt 40 cm: chỉ ảnh hưởng chiều tiến
+  const std::vector<double> f{-1, 0.40, -1, -1, -1};
+  EXPECT_NEAR(frontClearance(g, f, 0.15, +1), 0.40 * std::cos(deg2rad(15)), 0.01);
+  EXPECT_TRUE(std::isinf(frontClearance(g, f, 0.15, -1)));
 }
 
 TEST(Obstacle, ConvergesOnTrueObjectFromSeveralPoses) {
@@ -122,7 +146,10 @@ TEST(Obstacle, AStarAvoidsMaskedCells) {
   EXPECT_LT(direct.length, 3.3);
   TraversedGrid blocked = tg;
   blocked.center = tg.center.clone();
-  blocked.center.setTo(0, obstacleMask(tg, {{1.5, 0.0}}, 0.15));
+  const cv::Mat m = obstacleMask(tg, {{1.5, 0.0}}, 0.15);   // như planRoute: chặn cả center lẫn footprint
+  blocked.center.setTo(0, m);
+  blocked.footprint = tg.footprint.clone();
+  blocked.footprint.setTo(0, m);
   PlanResult around = planPath(blocked, {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(around.ok);
   EXPECT_GT(around.length, 6.5);
@@ -191,8 +218,13 @@ TEST(ControllerBlocked, ScanWaitReplanResume) {
   EXPECT_EQ(c.state(), "following");
   // Giảm tốc theo khoảng trống (có giới hạn gia tốc nên cần vài chu kỳ)
   ControlOutput o;
-  for (int k = 0; k < 10; k++) o = step(false, 0.30);
+  for (int k = 0; k < 10; k++) o = step(false, 0.25);
   EXPECT_LT(o.v, cfg.v_max * 0.5);
+  EXPECT_GT(o.v, 0.0);
+  // Qua stop_dist: v = 0 NGAY trong một chu kỳ (không qua giới hạn gia tốc)
+  o = step(false, cfg.stop_dist - 0.01);
+  EXPECT_EQ(o.v, 0.0);
+  for (int k = 0; k < 10; k++) step(false, 1e9);   // khoảng trống trở lại
   // Đường bị chặn -> blocked, quét ±25°
   step(true, 0.5);
   EXPECT_EQ(c.state(), "blocked");

@@ -5,8 +5,8 @@
 //                       └─► t (quay) ─────────────────────────────────────────── cộng vi sai ─┘
 //
 //  Mỗi 2 chu kỳ (200 Hz) gửi sang Pi: mẫu IMU thô + tổng số bước 2 bánh + góc chúi.
-//  Siêu âm (sonar.cpp): mỗi số đo một khung SONAR; có vật sát phía trước thì chặn lệnh TIẾN ngay tại đây
-//  (vẫn cho lùi / xoay), không phụ thuộc Pi.
+//  Siêu âm (sonar.cpp): mỗi số đo một khung SONAR; vật sát phía trước chặn lệnh TIẾN, sát phía sau chặn lệnh LÙI
+//  ngay tại đây (vẫn cho xoay), không phụ thuộc Pi.
 //  Số bước là số bước RA LỆNH (không encoder): Pi dùng làm odometry bánh xe cho SLAM 2D,
 //  còn trượt bước / kẹt bánh thì SLAM phát hiện bằng ảnh trần (pi/slam).
 //
@@ -45,7 +45,7 @@ uint8_t telemDiv = 0;
 // Lúc đó động cơ bước dễ TRƯỢT BƯỚC: số bước đã ra lệnh không còn đúng quãng đường bánh lăn,
 // Pi (slam_node) tăng nhiễu odometry bánh khi thấy cờ này.
 bool satLatch = false;
-int sonarBlock = -1;      // cảm biến đang chặn lệnh tiến (-1 = không)
+int sonarBlock = -1;      // cảm biến đang chặn lệnh tiến / lùi (-1 = không)
 
 constexpr float STEP_SPEED_LIMIT = MAX_STEP_RATE / STEPS_PER_METER;
 constexpr float SPEED_LIMIT = MAX_SPEED_MPS < STEP_SPEED_LIMIT ? MAX_SPEED_MPS : STEP_SPEED_LIMIT;
@@ -155,8 +155,8 @@ void controlStep(float dt) {
   // dừng lại xe sẽ chạy ngược về điểm xuất phát.
   if (Link::consumeTargetChanged()) speedInt = 0;
   float cmdSpeed = Link::speed();
-  // Dừng khẩn bằng siêu âm: chỉ chặn chiều TIẾN
-  const int blk = cmdSpeed > 0 ? Sonar::blockingSensor() : -1;
+  // Dừng khẩn bằng siêu âm: cảm biến trước chặn chiều TIẾN, cảm biến sau chặn chiều LÙI (vẫn cho xoay tại chỗ)
+  const int blk = cmdSpeed > 0 ? Sonar::blockingSensor(+1) : cmdSpeed < 0 ? Sonar::blockingSensor(-1) : -1;
   if ((blk >= 0) != (sonarBlock >= 0)) {
     speedInt = 0;   // đổi đích tốc độ đột ngột: xoá tích phân như khi đổi lệnh
     if (blk >= 0) Link::sendText("SONAR:STOP %d %u", blk, Sonar::lastMm(blk));

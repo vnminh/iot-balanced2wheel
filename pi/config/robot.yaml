@@ -28,8 +28,9 @@ drive:                  # giới hạn lệnh (tay và goto); firmware còn ch�
   max_turn: 0.10        # m/s chênh lệch mỗi bánh khi quay (goto: ω 1 rad/s = 0.085)
   timeout_s: 0.4        # lâu không có lệnh mới -> dừng xe
   # Siêu âm (vị trí cảm biến do ESP32 gửi): giảm tốc khi TIẾN cho mọi nguồn lệnh. ESP32 còn dừng khẩn riêng.
-  sonar_stop: 0.15      # m khoảng trống phía trước: không cho tiến
-  sonar_slow: 0.50      # m: bắt đầu giảm tốc
+  sonar_stop: 0.20      # m khoảng trống phía đang chạy: dừng NGAY (ESP32 còn dừng khẩn riêng ở ~0,17 m)
+  sonar_slow: 0.55      # m: từ đây giảm tốc tuyến tính ...
+  sonar_min_frac: 0.35  # ... xuống max_speed × đây, tới sonar_stop thì 0 (không bò dần tới vật)
   sonar_corridor: 0.15  # m nửa bề rộng hành lang thân xe
   sonar_fresh_s: 0.5    # số đo cũ hơn coi như thiếu dữ liệu (chạy tối đa nửa tốc độ)
 

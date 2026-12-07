@@ -141,6 +141,7 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
   for (size_t k = idx_ + 1; k < wps_.size(); k++) remaining_ += (wps_[k] - wps_[k - 1]).norm();
 
   double v = 0, w = 0;
+  double sonar_cap = 1e9;   // trần tốc độ do siêu âm: giảm tức thì, không qua giới hạn gia tốc
   const bool at_goal = goal_dist < c.goal_tol_xy && idx_ + 2 >= wps_.size();   // tới đích CUỐI (không phải đi ngang qua)
   if (state_ == "final_rotate" || at_goal) {
     if (!goal_th_) {
@@ -192,8 +193,13 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
       const double Ld = std::max(d.norm(), 1e-3);
       v = std::clamp(c.k_v_goal * remaining_, c.v_min, c.v_max);   // chỉ chậm lại ở đích cuối
       // Siêu âm: giảm tốc theo khoảng trống phía trước
-      if (in.clear_front < c.slow_dist)
-        v = std::min(v, c.v_max * std::max(0.0, (in.clear_front - c.stop_dist) / (c.slow_dist - c.stop_dist)));
+      if (in.clear_front < c.slow_dist) {
+        // Vùng chậm: giảm tuyến tính xuống v_max·slow_min_frac; qua stop_dist thì 0 ngay (dừng dứt khoát)
+        const double u = std::clamp((in.clear_front - c.stop_dist) / std::max(1e-3, c.slow_dist - c.stop_dist), 0.0, 1.0);
+        const double cap = in.clear_front <= c.stop_dist ? 0.0 : c.v_max * (c.slow_min_frac + (1 - c.slow_min_frac) * u);
+        v = std::min(v, cap);
+        sonar_cap = cap;
+      }
       if (in.t < look_until_) v = 0;
       const double kappa = 2.0 * std::sin(e) / Ld;
       w = kappa * v;
@@ -239,6 +245,7 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
   const double dv = c.acc_v * dt, dw = c.acc_w * dt;
   v_ += std::clamp(v - v_, -dv, dv);
   w_ += std::clamp(w - w_, -dw, dw);
+  if (v_ > sonar_cap) v_ = sonar_cap;   // vật cản phía trước: hạ tốc độ ngay (firmware tự hãm bằng vòng cân bằng)
   out.v = v_;
   out.w = w_;
   out.active = true;

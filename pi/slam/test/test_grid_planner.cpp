@@ -81,3 +81,30 @@ TEST(Planner, GoalSnapAndRejects) {
   r = planPath(g, {0, 0}, {1.0, 5.0}, pc, 0.05);
   EXPECT_FALSE(r.ok);
 }
+
+TEST(Planner, FootprintBridgesParallelTracks) {
+  // Hai đoạn quỹ đạo song song cách 0,15 m (vd. hai lần lập bản đồ): đường tâm không chạm nhau nhưng thân xe đã
+  // quét liền -> footprint_cost > 0 thì nối được, = 0 thì "tách rời"
+  TraversedGrid g;
+  g.build({line({0, 0}, {1, 0}), line({0.5, 0.15}, {1.5, 0.15})}, 0.05, 0.10, 0.05, 0.5);
+  PlannerCfg pc;
+  pc.footprint_cost = 0;
+  PlanResult r = planPath(g, {0, 0}, {1.5, 0.15}, pc, 0.05);
+  EXPECT_FALSE(r.ok);
+  EXPECT_NE(r.why.find("tách rời"), std::string::npos) << r.why;
+  pc.footprint_cost = 4.0;
+  r = planPath(g, {0, 0}, {1.5, 0.15}, pc, 0.05);
+  ASSERT_TRUE(r.ok) << r.why;
+  EXPECT_LT(r.length, 2.0);
+}
+
+TEST(Planner, GoalSnapsOnlyIntoReachableArea) {
+  // Đích bấm giữa một mẩu cụt tách rời (gần hơn) và đường nối được (xa hơn chút): phải dời vào đường nối được
+  TraversedGrid g;
+  g.build({line({0, 0}, {2, 0}), line({1.0, 0.6}, {1.2, 0.6})}, 0.05, 0.10, 0.05, 0.5);
+  PlannerCfg pc;
+  const PlanResult r = planPath(g, {0, 0}, {1.1, 0.4}, pc, 0.05);
+  ASSERT_TRUE(r.ok) << r.why;
+  EXPECT_LT(std::fabs(r.goal.y()), 0.06);
+  EXPECT_NEAR(r.goal.x(), 1.1, 0.06);
+}

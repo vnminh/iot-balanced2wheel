@@ -2,7 +2,7 @@
 # Nạp firmware ESP32 từ LAPTOP qua cổng USB (CP2102).
 #
 #   ./scripts/flash_esp32.sh                 nạp chương trình chính (env main)
-#   ./scripts/flash_esp32.sh test_mpu        nạp env khác (test_driver, test_mpu)
+#   ./scripts/flash_esp32.sh test_mpu        nạp env khác (test_driver, test_mpu, test_sonar)
 #   PORT=/dev/ttyUSB1 ./scripts/flash_esp32.sh
 #   PI=iot09@192.168.1.50 ./scripts/flash_esp32.sh
 #   NO_PI=1 ./scripts/flash_esp32.sh         bỏ qua bước SSH (đã rút dây TX của Pi)

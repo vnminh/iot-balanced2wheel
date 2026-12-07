@@ -1,5 +1,7 @@
 #pragma once
-// M9: A* 8 hướng trên center_layer. Chi phí = độ dài × (1 + edge_weight × phạt gần mép).
+// M9: A* 8 hướng trên center_layer (+ footprint với chi phí cao nếu footprint_cost > 0).
+// Chi phí = độ dài × (1 + edge_weight × phạt gần mép) × (1 + footprint_cost nếu ô chỉ thuộc footprint).
+// Đích được dời về ô đi được GẦN NHẤT MÀ NỐI ĐƯỢC VỚI XE (không dời vào một mẩu vùng tách rời).
 #include <Eigen/Core>
 #include <string>
 #include <vector>
@@ -23,7 +25,7 @@ struct PlanResult {
 PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const Eigen::Vector2d &goal,
                     const PlannerCfg &cfg, double center_tol, double start_snap = -1);
 
-// Ô trống gần nhất trong bán kính max_dist (m). false nếu không có.
+// Ô trống (center) gần nhất trong bán kính max_dist (m). false nếu không có.
 bool nearestFree(const TraversedGrid &g, const Eigen::Vector2d &p, double max_dist, int &ci, int &cj);
 
 }  // namespace slam

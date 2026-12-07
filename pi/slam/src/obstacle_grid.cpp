@@ -42,19 +42,22 @@ bool SonarGeometry::parse(const uint8_t *d, size_t n, SonarGeometry &out) {
   return true;
 }
 
-double frontClearance(const SonarGeometry &g, const std::vector<double> &dists, double corridor) {
-  if (g.sensors.empty()) return std::numeric_limits<double>::infinity();
-  double front = -1e9;
-  for (const auto &s : g.sensors) front = std::max(front, s.mount.x);
+double frontClearance(const SonarGeometry &g, const std::vector<double> &dists, double corridor, int dir) {
+  const double sg = dir >= 0 ? 1.0 : -1.0;
+  auto facing = [&](const SonarSensor &s) { return (std::cos(s.mount.th) > 0) == (sg > 0); };
+  double edge = -1e9;
+  for (const auto &s : g.sensors)
+    if (facing(s)) edge = std::max(edge, sg * s.mount.x);
   double best = std::numeric_limits<double>::infinity();
+  if (edge < -1e8) return best;   // không có cảm biến nhìn về phía này
   for (size_t k = 0; k < g.sensors.size() && k < dists.size(); k++) {
     const double d = dists[k];
-    if (!(d > 0)) continue;
+    if (!(d > 0) || !facing(g.sensors[k])) continue;
     const auto &s = g.sensors[k];
     for (int i = 0; i < 9; i++) {
       const double a = s.mount.th - s.half + 2 * s.half * i / 8;
       const double px = s.mount.x + d * std::cos(a), py = s.mount.y + d * std::sin(a);
-      if (px > 0 && std::fabs(py) <= corridor) best = std::min(best, px - front);
+      if (sg * px > 0 && std::fabs(py) <= corridor) best = std::min(best, sg * px - edge);
     }
   }
   return std::isfinite(best) ? std::max(0.0, best) : best;

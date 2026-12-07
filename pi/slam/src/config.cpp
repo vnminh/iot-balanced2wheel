@@ -135,6 +135,7 @@ Config Config::load(const std::string &path) {
   get(p, "edge_weight", c.planner.edge_weight);
   get(p, "waypoint_spacing", c.planner.waypoint_spacing);
   get(p, "max_snap", c.planner.max_snap);
+  get(p, "footprint_cost", c.planner.footprint_cost);
 
   auto ct = y["controller"];
   get(ct, "rate_hz", c.controller.rate_hz);
@@ -158,6 +159,7 @@ Config Config::load(const std::string &path) {
   get(ct, "max_pitch_rate", c.controller.max_pitch_rate);
   get(ct, "stop_dist", c.controller.stop_dist);
   get(ct, "slow_dist", c.controller.slow_dist);
+  get(ct, "slow_min_frac", c.controller.slow_min_frac);
   get(ct, "hold_block_s", c.controller.hold_block_s);
   get(ct, "scan_deg", c.controller.scan_deg);
   get(ct, "block_wait_s", c.controller.block_wait_s);
@@ -170,6 +172,8 @@ Config Config::load(const std::string &path) {
   get(so, "max_pitch_deg", c.sonar.max_pitch_deg);
   get(so, "gate_move", c.sonar.gate_move);
   get(so, "gate_turn_deg", c.sonar.gate_turn_deg);
+  get(so, "gate_time", c.sonar.gate_time);
+  get(so, "gate_hit_range", c.sonar.gate_hit_range);
   get(so, "fresh_s", c.sonar.fresh_s);
   get(so, "corridor", c.sonar.corridor);
 

@@ -13,9 +13,10 @@ void begin();
 void poll();                 // gọi mỗi vòng loop(); không bao giờ chặn quá ~12 µs
 int count();
 uint16_t lastMm(int k);
-// Dừng khẩn: có cảm biến (dừng_khẩn_mm > 0) vừa đo gần hơn ngưỡng (trung vị 3 lần đo gần nhất, còn mới).
+// Dừng khẩn theo chiều chạy: dir > 0 xét cảm biến nhìn tới trước (|hướng| < 90°), dir < 0 xét cảm biến nhìn ra sau.
+// Chặn khi cảm biến đó (dừng_khẩn_mm > 0) vừa đo gần hơn ngưỡng (trung vị 3 lần đo gần nhất, còn mới).
 // Trả chỉ số cảm biến gây chặn, -1 nếu không chặn.
-int blockingSensor();
+int blockingSensor(int dir);
 void sendGeometry();         // gửi bảng vị trí cảm biến cho Pi
 
 }  // namespace Sonar

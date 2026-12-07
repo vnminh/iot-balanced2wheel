@@ -242,6 +242,7 @@ private:
     uint16_t mm = SONAR_FAULT;
     bool has_int = false;
     Pose2 last_int;            // tư thế cảm biến (odom) lần đưa vào lưới gần nhất
+    double t_int = -1e9;       // lúc đưa vào lưới gần nhất
   };
   std::vector<SonarLast> sonar_last_;
   LogOddsParams lop_;

@@ -2,7 +2,7 @@
 
 ```
  MPU-6050 ──I2C──► ESP32 #1 ──UART 460800──► Raspberry Pi 4: robotd (Python) ──stdin──► slam_node (C++)
- HC-SR04 ×3 ─ECHO─┘ │  IMU + bước + pitch 200 Hz   ▲   UART, camera, web :8080 ◄─JSON─┘ EKF, keyframe, loop,
+ HC-SR04 ×5 ─ECHO─┘ │  IMU + bước + pitch 200 Hz   ▲   UART, camera, web :8080 ◄─JSON─┘ EKF, keyframe, loop,
  2x A4988 ◄STEP/DIR─┘  SONAR + SONAR_GEOM (vị trí) ┤   giảm tốc theo siêu âm            pose graph, grid, A*,
                     ◄── VEL:v,t (10–20 Hz) ────────┤                                    vật cản log-odds, replan,
                               camera OV5647 ───────┘ hướng LÊN TRẦN, 640x480 15 fps     pure pursuit
@@ -36,13 +36,17 @@ Dây đang nối vào **UART0** của ESP32 (dùng chung cổng USB, `LINK_UART 
 
 MPU-6050: VCC 3V3, GND, SDA GPIO21, SCL GPIO22, mũi tên X chỉ về trước xe, mặt linh kiện quay lên.
 
-**Siêu âm HC-SR04** → ESP32 #1 (mặc định 3 cái phủ ~110° phía trước, sửa trong `firmware/include/config.h`):
+**Siêu âm HC-SR04 ×5** → ESP32 #1, trên khung tròn Ø14 cm (tâm = tâm trục bánh), mặt lưng mạch tiếp tuyến với vòng
+R = 70 mm, mạch dài 45 mm, các mạch kề nhau chạm mép → góc giữa hai trục 2·atan(22,5/70) ≈ 35,6°, đối xứng qua trục X
+của MPU. Cảm biến trước chặn lệnh **tiến**, cảm biến sau chặn lệnh **lùi**.
 
-| Cảm biến | TRIG | ECHO (qua cầu chia áp 1k/2k) | Vị trí (so với tâm trục bánh) | Hướng | Dừng khẩn |
+| Cảm biến | TRIG | ECHO (cầu chia 1 kΩ + 2×1 kΩ) | x, y (mm) | Hướng | Dừng khẩn |
 |---|---|---|---|---|---|
-| #0 trái | GPIO32 | GPIO34 | x 8 cm, y +5 cm | +40° | < 12 cm |
-| #1 giữa | GPIO33 | GPIO35 | x 9 cm, y 0 | 0° | < 15 cm |
-| #2 phải | GPIO4 | GPIO23 | x 8 cm, y −5 cm | −40° | < 12 cm |
+| #0 trước-trái | GPIO32 | GPIO34 | 57, +41 | +36° | tiến < 15 cm |
+| #1 trước-giữa | GPIO33 | GPIO35 | 70, 0 | 0° | tiến < 17 cm |
+| #2 trước-phải | GPIO4 | GPIO23 | 57, −41 | −36° | tiến < 15 cm |
+| #3 sau-trái | GPIO13 | GPIO5 | −67, +21 | +162° | lùi < 15 cm |
+| #4 sau-phải | GPIO14 | GPIO15 | −67, −21 | −162° | lùi < 15 cm |
 
 VCC 5 V, GND chung. **Thêm / bớt / dời / đổi góc cảm biến: chỉ sửa bảng `SONAR_SENSORS` trong `firmware/include/config.h`
 rồi nạp lại ESP32.** Pi không có cấu hình vị trí cảm biến: ESP32 gửi bảng này lên (khung `SONAR_GEOM`), robotd và
@@ -67,7 +71,7 @@ NO_PI=1 ./scripts/flash_esp32.sh      # không SSH (đã rút dây TX của Pi)
 - `flags` bit2: bộ điều khiển chạm giới hạn (dễ trượt bước), SLAM tăng nhiễu odometry lúc đó.
 - 2.2: siêu âm đo lần lượt từng cảm biến bằng ngắt (~15 Hz mỗi cái, không chặn vòng cân bằng). Mỗi số đo một khung
   `SONAR` (7 byte); bảng vị trí khung `SONAR_GEOM` lúc khởi động, mỗi 2 s và khi Pi gửi `INFO`. Gói IMU giữ 32 byte.
-- Dừng khẩn tại ESP32: lệnh TIẾN bị chặn khi cảm biến đo gần hơn ngưỡng của nó (vẫn cho lùi / xoay), báo `SONAR:STOP`.
+- Dừng khẩn tại ESP32: cảm biến trước chặn lệnh TIẾN, cảm biến sau chặn lệnh LÙI khi đo gần hơn ngưỡng (vẫn cho xoay), báo `SONAR:STOP`.
 
 ESP32 #2 (mic): `./scripts/flash_esp32_mic.sh` (cắm USB vào laptop, điền WiFi trong `firmware-mic/include/secrets.h`).
 
@@ -109,8 +113,8 @@ Chạy tay: `cd ~/iot-ck/pi && ../.venv/bin/python -m robot.main`.
    Âm thanh đến từ ESP32 #2 qua WiFi (Speech-control là WebSocket server cổng 8765).
 8. **Tránh vật cản (siêu âm)**, ba lớp:
    - ESP32 dừng khẩn khi vật quá sát (không phụ thuộc Pi).
-   - robotd giảm tốc khi TIẾN theo khoảng trống phía trước (từ 50 cm, dừng ở 15 cm) cho web, goto và giọng nói;
-     lệnh "tiến" bằng giọng nói gặp vật thì dừng và báo.
+   - robotd giảm tốc theo khoảng trống phía đang chạy (tiến: cảm biến trước, lùi: cảm biến sau; từ 55 cm giảm dần còn 35 % tốc độ, tới 20 cm thì dừng ngay; áp lại mỗi lần có số đo mới)
+     cho web, goto và giọng nói; lệnh "tiến" / "lùi" bằng giọng nói gặp vật thì dừng và báo.
    - slam_node ghi vật cản vào lưới log-odds (cách cập nhật của EGO-Planner, rút gọn cho siêu âm): lớp **tĩnh** khi tạo /
      mở rộng bản đồ (neo keyframe, lưu cùng bản đồ) và lớp **tạm** lúc chạy (tự quên ~25 s). Goto: đường phía trước đè lên
      ô vật cản (hoặc siêu âm giữ xe đứng > 1 s) → dừng, quét ±25°, chờ 3 s, còn chặn thì chạy lại A* tránh ô vật cản.

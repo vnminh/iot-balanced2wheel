@@ -23,7 +23,8 @@ static_assert(N <= 8, "Toi da 8 cam bien sieu am");
 
 // ECHO HIGH tối đa cho tầm SONAR_MAX_RANGE_MM (âm thanh 343 m/s, đi + về) + 2 ms dự phòng
 constexpr uint32_t TIMEOUT_US = uint32_t(SONAR_MAX_RANGE_MM) * 2000UL / 343UL + 2000UL;
-constexpr uint32_t RISE_TIMEOUT_US = 3000;   // HC-SR04 nâng ECHO ~0,5 ms sau TRIG; quá 3 ms = không có cảm biến
+constexpr uint32_t GLITCH_US = 100;         // ECHO lên sớm hơn / ngắn hơn mức này sau TRIG = nhiễu
+constexpr uint32_t RISE_TIMEOUT_US = 5000;   // HC-SR04 nâng ECHO 0,2-2,3 ms sau TRIG (tuỳ loại); quá 5 ms = không có cảm biến
 
 volatile uint32_t riseUs[N > 0 ? N : 1], fallUs[N > 0 ? N : 1];
 volatile bool rose[N > 0 ? N : 1], fell[N > 0 ? N : 1];
@@ -37,8 +38,10 @@ enum { IDLE, WAIT } state = IDLE;
 int cur = -1;
 uint32_t trigUs = 0, endUs = 0, lastGeomMs = 0;
 
+// arg = chỉ số + 1: Arduino-ESP32 3.x gọi hàm KHÔNG truyền arg khi arg == NULL (k = 0 sẽ thành rác -> crash)
 void IRAM_ATTR echoIsr(void *arg) {
-  const int k = (int)(intptr_t)arg;
+  const int k = (int)(intptr_t)arg - 1;
+  if (k < 0 || k >= N) return;
   const uint32_t now = micros();
   if (digitalRead(DEFS[k].echo)) {
     riseUs[k] = now;
@@ -79,7 +82,7 @@ void begin() {
     pinMode(DEFS[k].trig, OUTPUT);
     digitalWrite(DEFS[k].trig, LOW);
     pinMode(DEFS[k].echo, INPUT);
-    attachInterruptArg(digitalPinToInterrupt(DEFS[k].echo), echoIsr, (void *)(intptr_t)k, CHANGE);
+    attachInterruptArg(digitalPinToInterrupt(DEFS[k].echo), echoIsr, (void *)(intptr_t)(k + 1), CHANGE);
     last[k] = NO_ECHO;
     hist[k][0] = hist[k][1] = hist[k][2] = NO_ECHO;
     lastMs[k] = 0;
@@ -110,13 +113,25 @@ void poll() {
   const uint32_t now = micros();
   if (state == IDLE) {
     if (now - endUs < SONAR_GAP_US) return;
-    // cảm biến kế tiếp; bỏ qua cái còn đang giữ ECHO HIGH từ lần trước (HC-SR04 không vang giữ ~38 ms)
+    // Cảm biến kế tiếp. Đang chạy tới / lùi: ưu tiên cảm biến nhìn về hướng đó, cảm biến khác chỉ đo lại khi số đo
+    // cũ hơn SONAR_SIDE_MS. Bỏ qua cái còn đang giữ ECHO HIGH từ lần trước (HC-SR04 không vang giữ ~38 ms).
+    const float sp = Link::speed();
+    const int dir = sp > 0.005f ? 1 : sp < -0.005f ? -1 : 0;
+    const uint32_t ms = millis();
+    int pick = -1;
     for (int tries = 0; tries < N; tries++) {
-      cur = (cur + 1) % N;
-      if (!digitalRead(DEFS[cur].echo)) break;
+      const int k = (cur + 1 + tries) % N;
+      const bool front = DEFS[k].yaw_deg > -90 && DEFS[k].yaw_deg < 90;
+      const bool wanted = dir == 0 || (dir > 0) == front || ms - lastMs[k] >= SONAR_SIDE_MS;
+      if (wanted && !digitalRead(DEFS[k].echo)) {
+        pick = k;
+        break;
+      }
     }
-    if (digitalRead(DEFS[cur].echo)) return;
-    rose[cur] = fell[cur] = false;
+    if (pick < 0) return;
+    cur = pick;
+    rose[cur] = false;
+    fell[cur] = false;
     digitalWrite(DEFS[cur].trig, HIGH);
     delayMicroseconds(10);
     digitalWrite(DEFS[cur].trig, LOW);
@@ -128,6 +143,13 @@ void poll() {
   const int k = cur;
   if (fell[k]) {
     const uint32_t w = fallUs[k] - riseUs[k];
+    // Gai nhiễu (xuyên âm từ dây TRIG chạy cạnh): HC-SR04 thật nâng ECHO ≥ 150 µs sau TRIG và xung ≥ 117 µs (2 cm).
+    // Bỏ qua, chờ xung thật (hết RISE_TIMEOUT_US mà không có thì tính như không trả lời).
+    if (riseUs[k] - trigUs < GLITCH_US || w < GLITCH_US) {
+      rose[k] = false;
+      fell[k] = false;
+      return;
+    }
     uint32_t mm = w * 343UL / 2000UL;   // µs -> mm (đi + về)
     faults[k] = 0;
     finish(k, (mm > SONAR_MAX_RANGE_MM) ? NO_ECHO : (uint16_t)max<uint32_t>(mm, 20), fallUs[k]);
@@ -146,9 +168,11 @@ void poll() {
   }
 }
 
-int blockingSensor() {
+int blockingSensor(int dir) {
   const uint32_t ms = millis();
   for (int k = 0; k < N; k++) {
+    const bool front = DEFS[k].yaw_deg > -90 && DEFS[k].yaw_deg < 90;
+    if ((dir > 0) != front) continue;
     if (!DEFS[k].stop_mm || ms - lastMs[k] > SONAR_FRESH_MS) continue;
     const uint16_t m = median3(hist[k]);
     if (m != NO_ECHO && m != FAULT && m < DEFS[k].stop_mm) return k;

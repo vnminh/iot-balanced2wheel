@@ -261,7 +261,8 @@
   <h2 class="sec" id="lap-mach">Lắp mạch: nguồn, mass, tụ và trở</h2>
   <p class="lede">Ba khay, mỗi khay <b>4 pin 18650 nối tiếp</b> (16,8 V khi đầy, 14,8 V danh định, ~12 V khi cạn): khay 1 và khay 2 mỗi khay một
     A4988 + động cơ, khay 3 qua <b>XL4016</b> hạ xuống 5,15 V cho Pi, ESP32 và cảm biến. Tách nguồn chưa đủ: nhiễu động cơ vẫn lọt qua
-    <b>đường mass</b>, qua <b>gai điện áp khi hãm</b> và qua <b>dây chạy sát nhau</b>. Bấm vào khay, module, dây hoặc nhãn tím (tụ / trở) để xem
+    <b>đường mass</b>, qua <b>gai điện áp khi hãm</b> và qua <b>dây chạy sát nhau</b>. Bản rút gọn chỉ dùng <b>một loại tụ 470 µF / 35 V (5 chỗ)</b>
+    và <b>một loại trở 1 kΩ (15 cái)</b>. Bấm vào khay, module, dây hoặc nhãn tím (tụ / trở) để xem
     giá trị, chỗ lắp và lý do.</p>
 
   <div class="seg" id="wlayers" role="toolbar" aria-label="Lọc lớp" style="margin-top:12px"></div>
@@ -286,18 +287,20 @@
       <div class="tablewrap" style="margin-top:0"><table>
         <thead><tr><th>Chân</th><th>Nối tới</th></tr></thead>
         <tbody>
-          <tr><td>VIN</td><td>5 V từ cọc ra XL4016 (nhánh riêng) + tụ 100 µF + 100 nF sát chân</td></tr>
-          <tr><td>3V3</td><td>GY-521 VCC, VDD logic hai A4988 · tụ 10 µF + 100 nF</td></tr>
+          <tr><td>VIN</td><td>5 V từ cọc ra XL4016 (nhánh riêng) · tụ 470 µF sát chân</td></tr>
+          <tr><td>3V3</td><td>GY-521 VCC, VDD logic hai A4988</td></tr>
           <tr><td>GND</td><td>XL4016 OUT−, GND logic hai A4988, Pi chân 14 (cùng bó UART), GY-521, HC-SR04</td></tr>
           <tr><td>21 / 22</td><td>SDA / SCL GY-521 (dây ≤ 15 cm, xoắn với GND)</td></tr>
           <tr><td>26 / 25</td><td>STEP / DIR A4988 trái</td></tr>
           <tr><td>19 / 18</td><td>STEP / DIR A4988 phải</td></tr>
-          <tr><td>27</td><td>ENABLE chung hai A4988 (10 kΩ kéo lên VDD: mất tín hiệu thì động cơ tắt)</td></tr>
-          <tr><td>32 / 34</td><td>HC-SR04 #0 trái: TRIG / ECHO qua cầu chia</td></tr>
-          <tr><td>33 / 35</td><td>HC-SR04 #1 giữa: TRIG / ECHO qua cầu chia</td></tr>
-          <tr><td>4 / 23</td><td>HC-SR04 #2 phải: TRIG / ECHO qua cầu chia</td></tr>
-          <tr><td>1 (TX0)</td><td>→ 1 kΩ → Pi chân 10 (RXD)</td></tr>
-          <tr><td>3 (RX0)</td><td>← 1 kΩ ← Pi chân 8 (TXD)</td></tr>
+          <tr><td>27</td><td>ENABLE chung hai A4988 (kéo lên VDD; board chưa có thì dùng 1 kΩ: mất tín hiệu thì động cơ tắt)</td></tr>
+          <tr><td>32 / 34</td><td>HC-SR04 #0 trước-trái (+36°): TRIG / ECHO qua cầu chia</td></tr>
+          <tr><td>33 / 35</td><td>HC-SR04 #1 trước-giữa (0°): TRIG / ECHO qua cầu chia</td></tr>
+          <tr><td>4 / 23</td><td>HC-SR04 #2 trước-phải (−36°): TRIG / ECHO qua cầu chia</td></tr>
+          <tr><td>13 / 5</td><td>HC-SR04 #3 sau-trái (+162°): TRIG / ECHO qua cầu chia</td></tr>
+          <tr><td>14 / 15</td><td>HC-SR04 #4 sau-phải (−162°): TRIG / ECHO qua cầu chia</td></tr>
+          <tr><td>1 (TX0)</td><td>→ Pi chân 10 (RXD), nối thẳng</td></tr>
+          <tr><td>3 (RX0)</td><td>← Pi chân 8 (TXD), nối thẳng</td></tr>
           <tr><td>2</td><td>LED trên board</td></tr>
         </tbody>
       </table></div>
@@ -309,10 +312,10 @@
       <div class="tablewrap" style="margin-top:0"><table>
         <thead><tr><th>Chân</th><th>Nối tới</th></tr></thead>
         <tbody>
-          <tr><td>2, 4 (5 V)</td><td>+5,15 V XL4016, dây ≥ 0,75 mm², ≤ 30 cm · tụ 1000 µF + 100 nF sát chân</td></tr>
+          <tr><td>2, 4 (5 V)</td><td>+5,15 V XL4016, dây ≥ 0,75 mm², ≤ 30 cm · tụ 470 µF sát chân</td></tr>
           <tr><td>6 (GND)</td><td>XL4016 OUT− (đi đôi, xoắn với dây 5 V)</td></tr>
-          <tr><td>8 (GPIO14 TXD)</td><td>→ 1 kΩ → ESP32 GPIO3 (RX0)</td></tr>
-          <tr><td>10 (GPIO15 RXD)</td><td>← 1 kΩ ← ESP32 GPIO1 (TX0)</td></tr>
+          <tr><td>8 (GPIO14 TXD)</td><td>→ ESP32 GPIO3 (RX0)</td></tr>
+          <tr><td>10 (GPIO15 RXD)</td><td>← ESP32 GPIO1 (TX0)</td></tr>
           <tr><td>14 (GND)</td><td>GND ESP32: dây mass đi cùng bó với TX/RX</td></tr>
           <tr><td>CSI</td><td>Camera OV5647 (hướng lên trần); cáp dẹt đi xa dây động cơ</td></tr>
         </tbody>
@@ -338,13 +341,43 @@
     </div>
 
     <div class="card">
-      <h3>HC-SR04 (×3): cầu chia áp ECHO</h3>
-      <p class="hint">HC-SR04 chạy 5 V và trả ECHO 5 V; chân ESP32 chỉ chịu 3,3 V. TRIG nối thẳng (3,3 V đủ kích).</p>
-      <svg viewBox="0 0 440 150" role="img" aria-label="Cầu chia áp: ECHO 5 V qua 1 kΩ tới chân ESP32, 2 kΩ xuống GND, ra 3,3 V.">
+      <h3>HC-SR04 (×5): vị trí và cầu chia áp ECHO</h3>
+      <p class="hint">Khung tròn Ø14 cm, tâm = tâm trục bánh. Mặt lưng mạch tiếp tuyến với vòng R = 70 mm, mạch dài 45 mm, mạch kề nhau
+        chạm mép: góc giữa hai trục 2·atan(22,5/70) ≈ 35,6°. Đối xứng qua trục X của MPU.</p>
+      <svg viewBox="0 0 440 200" role="img" aria-label="Vị trí 5 cảm biến trên khung tròn: 3 trước ở 0° và ±36°, 2 sau ở ±162°.">
+        <g transform="translate(220,100)">
+          <circle r="70" style="fill:none;stroke:var(--line);stroke-width:1.4"/>
+          <line x1="-95" y1="0" x2="100" y2="0" style="stroke:var(--muted);stroke-dasharray:3 3"/>
+          <text x="104" y="4" class="lbl2">X (MPU, tới trước)</text>
+          <g style="stroke:var(--w-sig);stroke-width:5;stroke-linecap:butt">
+            <line x1="70" y1="-22.5" x2="70" y2="22.5"/>
+            <line transform="rotate(-36)" x1="70" y1="-22.5" x2="70" y2="22.5"/>
+            <line transform="rotate(36)" x1="70" y1="-22.5" x2="70" y2="22.5"/>
+            <line transform="rotate(-162)" x1="70" y1="-22.5" x2="70" y2="22.5"/>
+            <line transform="rotate(162)" x1="70" y1="-22.5" x2="70" y2="22.5"/>
+          </g>
+          <circle r="3" style="fill:var(--ink)"/>
+          <text x="80" y="-34">#0 +36°</text><text x="80" y="18">#1 0°</text><text x="80" y="48">#2 −36°</text>
+          <text x="-150" y="-26">#3 +162°</text><text x="-150" y="36">#4 −162°</text>
+        </g>
+      </svg>
+      <div class="tablewrap" style="margin-top:0"><table>
+        <thead><tr><th>#</th><th>Vị trí (x, y mm) · hướng · TRIG / ECHO · dừng khẩn</th></tr></thead>
+        <tbody>
+          <tr><td>0</td><td>(57, +41) · +36° · 32 / 34 · chặn TIẾN &lt; 15 cm</td></tr>
+          <tr><td>1</td><td>(70, 0) · 0° · 33 / 35 · chặn TIẾN &lt; 17 cm</td></tr>
+          <tr><td>2</td><td>(57, −41) · −36° · 4 / 23 · chặn TIẾN &lt; 15 cm</td></tr>
+          <tr><td>3</td><td>(−67, +21) · +162° · 13 / 5 · chặn LÙI &lt; 15 cm</td></tr>
+          <tr><td>4</td><td>(−67, −21) · −162° · 14 / 15 · chặn LÙI &lt; 15 cm</td></tr>
+        </tbody>
+      </table></div>
+      <p class="hint" style="margin:8px 0 6px">Phủ trước ~±51° (khe ~5° giữa các chùm), sau 147°–177° mỗi bên (khe ~6° ngay sau lưng). Sửa bảng
+        <code>SONAR_SENSORS</code> trong firmware nếu lắp khác; Pi tự nhận theo bảng ESP32 gửi. HC-SR04 chạy 5 V, ECHO ra 5 V nên cần cầu chia; TRIG nối thẳng.</p>
+      <svg viewBox="0 0 440 150" role="img" aria-label="Cầu chia áp: ECHO 5 V qua 1 kΩ tới chân ESP32, hai trở 1 kΩ nối tiếp xuống GND, ra 3,3 V.">
         <rect class="mod" x="10" y="30" width="96" height="76" rx="4"/>
         <text x="58" y="52" text-anchor="middle" style="font-weight:600">HC-SR04</text>
         <text x="20" y="72">VCC</text><text x="20" y="86">TRIG</text><text x="20" y="100">ECHO</text>
-        <path class="wp" d="M106 68 H150 V18 H420"/><text x="300" y="14">5 V (nhánh 5 V của ESP32) · tụ 47 µF + 100 nF</text>
+        <path class="wp" d="M106 68 H150 V18 H420"/><text x="300" y="14">5 V (nhánh 5 V của ESP32)</text>
         <path class="wr" d="M106 82 H136 V128 H420"/><text x="250" y="124">TRIG ← GPIO 32 / 33 / 4 (nối thẳng)</text>
         <path class="wr" d="M106 96 H170"/>
         <rect class="res" x="170" y="88" width="56" height="16" rx="3"/><text class="rt" x="198" y="100" text-anchor="middle">1 kΩ</text>
@@ -352,10 +385,10 @@
         <text x="312" y="90">→ GPIO 34 / 35 / 23</text><text x="312" y="108" class="lbl2">≈ 3,3 V</text>
         <path class="wg" d="M300 96 V104"/>
         <g transform="translate(290,104)"><rect class="res" x="0" y="0" width="20" height="18" rx="3"/></g>
-        <text class="rt" x="260" y="117" text-anchor="end">2 kΩ</text>
+        <text class="rt" x="284" y="117" text-anchor="end">2 × 1 kΩ</text>
         <path class="wg" d="M300 122 V140 M290 140 H310"/><text x="316" y="143" class="lbl2">GND</text>
       </svg>
-      <p class="hint" style="margin:0">Không có 2 kΩ: dùng 2,2 kΩ (ra 3,4 V, vẫn an toàn) hoặc hai trở 1 kΩ nối tiếp.</p>
+      <p class="hint" style="margin:0">Chỉ một loại trở 1 kΩ: 1 cái nối tiếp từ ECHO, 2 cái nối tiếp xuống GND (= 2 kΩ) → ra 3,3 V. Đừng dùng 1 + 1 (chỉ 2,5 V, sát ngưỡng ESP32 đọc mức cao).</p>
     </div>
 
     <div class="card">
@@ -364,7 +397,7 @@
       <div class="tablewrap" style="margin-top:0"><table>
         <thead><tr><th>Chân</th><th>Nối tới</th></tr></thead>
         <tbody>
-          <tr><td>VCC</td><td>3V3 ESP32 · tụ 10 µF + 100 nF sát module</td></tr>
+          <tr><td>VCC</td><td>3V3 ESP32</td></tr>
           <tr><td>GND</td><td>GND ESP32 (dây riêng, xoắn với SDA/SCL)</td></tr>
           <tr><td>SCL / SDA</td><td>GPIO 22 / 21, dây ≤ 15 cm, đi xa dây động cơ</td></tr>
           <tr><td>AD0</td><td>GND → địa chỉ 0x68 (khớp <code>MPU_ADDR</code>)</td></tr>
@@ -381,38 +414,27 @@
       <div class="tablewrap" style="margin-top:0"><table>
         <thead><tr><th>Chân</th><th>Nối tới</th></tr></thead>
         <tbody>
-          <tr><td>ESP32 VIN</td><td>5 V nhánh riêng từ XL4016 (hoặc sạc dự phòng USB) · tụ 100 µF</td></tr>
-          <tr><td>ESP32 3V3</td><td>INMP441 VDD · tụ 220 µF + 100 nF (WiFi kéo đỉnh 300–500 mA)</td></tr>
+          <tr><td>ESP32 VIN</td><td>5 V nhánh riêng từ XL4016 (hoặc sạc dự phòng USB)</td></tr>
+          <tr><td>ESP32 3V3</td><td>INMP441 VDD · tụ 470 µF (WiFi kéo đỉnh 300–500 mA)</td></tr>
           <tr><td>GPIO 26</td><td>INMP441 SCK</td></tr>
           <tr><td>GPIO 25</td><td>INMP441 WS</td></tr>
           <tr><td>GPIO 33</td><td>INMP441 SD</td></tr>
           <tr><td>INMP441 L/R</td><td>GND → kênh trái (<code>MIC_RIGHT_CHANNEL 0</code>)</td></tr>
-          <tr><td>INMP441 VDD</td><td>tụ 10 µF + 100 nF sát mic (không cấp 5 V)</td></tr>
+          <tr><td>INMP441 VDD</td><td>3V3 ESP32 #2 (không cấp 5 V)</td></tr>
         </tbody>
       </table></div>
     </div>
 
     <div class="card" style="grid-column: 1 / -1">
-      <h3>Danh sách tụ, trở và phụ kiện</h3>
-      <p class="hint">Điện áp tụ phía pin chọn 35 V (pin đầy 16,8 V, gai khi hãm cao hơn). Tụ điện phân loại low-ESR; tụ 100 nF gốm, đặt sát chân, chân tụ cắt ngắn.</p>
+      <h3>Danh sách mua (bản rút gọn)</h3>
+      <p class="hint">Hai loại linh kiện cho cả xe. Tụ 35 V dùng được mọi chỗ (pin đầy 16,8 V, xuống tới 5 V, 3,3 V). Chân dài (+) về cực dương, sọc (−) về GND; hàn sát chân, chân tụ cắt ngắn. Các board A4988, Pi, ESP32, GY-521 đã có tụ gốm nhỏ sẵn nên không cần 100 nF.</p>
       <div class="tablewrap" style="margin-top:0"><table class="bom">
         <thead><tr><th>Linh kiện</th><th>Lắp ở</th><th>SL</th></tr></thead>
         <tbody>
-          <tr><td>Tụ điện phân 100 µF / 35 V</td><td>VMOT–GND mỗi A4988, sát chân (bắt buộc)</td><td>2</td></tr>
-          <tr><td>Tụ điện phân 470 µF / 35 V</td><td>Đầu khay 1, khay 2 (sau công tắc + cầu chì)</td><td>2</td></tr>
-          <tr><td>Diode TVS SMBJ20A</td><td>Song song tụ 470 µF ở mỗi khay động cơ, vạch (cathode) về +</td><td>2</td></tr>
-          <tr><td>Tụ điện phân 220 µF / 35 V</td><td>Đầu vào XL4016</td><td>1</td></tr>
-          <tr><td>Tụ điện phân 1000 µF / 16 V</td><td>Chân 5 V–GND của Pi</td><td>1</td></tr>
-          <tr><td>Tụ điện phân 100 µF / 16 V</td><td>VIN ESP32 #1, VIN ESP32 #2</td><td>2</td></tr>
-          <tr><td>Tụ điện phân 220 µF / 10 V</td><td>3V3 ESP32 #2 (WiFi)</td><td>1</td></tr>
-          <tr><td>Tụ 47 µF / 16 V</td><td>VCC–GND mỗi HC-SR04</td><td>3</td></tr>
-          <tr><td>Tụ 10 µF</td><td>3V3 ESP32 #1, VCC GY-521, VDD INMP441</td><td>3</td></tr>
-          <tr><td>Tụ gốm 100 nF</td><td>Cạnh mỗi tụ lớn ở trên (trừ 470 µF) + VDD logic mỗi A4988</td><td>14</td></tr>
-          <tr><td>Trở 1 kΩ</td><td>3 cầu chia ECHO + 2 dây UART</td><td>5</td></tr>
-          <tr><td>Trở 2 kΩ (hoặc 2,2 kΩ)</td><td>3 cầu chia ECHO (xuống GND)</td><td>3</td></tr>
-          <tr><td>Trở 100 Ω (tuỳ chọn)</td><td>Nối tiếp STEP, DIR hai driver + EN, đặt gần ESP32</td><td>5</td></tr>
+          <tr><td>Tụ điện phân 470 µF / 35 V low-ESR</td><td>VMOT–GND A4988 trái, VMOT–GND A4988 phải (bắt buộc); 5 V–GND Pi; VIN–GND ESP32 #1; 3V3–GND ESP32 #2</td><td>5</td></tr>
+          <tr><td>Trở 1 kΩ</td><td>5 cầu chia ECHO HC-SR04, mỗi cầu 3 cái (1 nối tiếp + 2 xuống GND)</td><td>15</td></tr>
           <tr><td>Công tắc + cầu chì 3 A</td><td>Ngay sau cực + mỗi khay</td><td>3</td></tr>
-          <tr><td>Diode Schottky SS54 (tuỳ chọn)</td><td>Chỉ khi muốn gộp hai khay động cơ thành một đường (mỗi khay một diode)</td><td>2</td></tr>
+          <tr><td>Trở 1 kΩ (tuỳ chọn)</td><td>Nối tiếp 2 dây UART nếu hay bật / tắt Pi riêng lúc ESP32 đang chạy; kéo lên chân EN nếu board chưa có</td><td>0–3</td></tr>
         </tbody>
       </table></div>
     </div>
@@ -469,7 +491,7 @@
         <li><b>Cập nhật log-odds.</b> Trúng: L += 0,619·w (p_hit 0,65 như EGO, nhân trọng số góc). Trống: L −= 0,619 (p_miss 0,35). Kẹp L ∈ [−1,99; +2,20] (p 0,12…0,90). Ô mới bắt đầu ở L = 0 (chưa biết).</li>
         <li><b>Hai lớp.</b> <i>Tạm</i>: cửa sổ 6 × 6 m quanh xe, L giảm dần về 0 (τ 25 s), cảm biến chỉ nhìn phía trước nên phải tự quên.
           <i>Tĩnh</i> (khi tạo bản đồ / mở rộng): lưu số đo gắn keyframe, dựng lại sau mỗi lần tối ưu pose graph, lưu cùng bản đồ, không quên.</li>
-        <li><b>Ngưỡng + phình.</b> L &gt; 1,386 (p_occ 0,80, như EGO) là vật cản; phình đĩa 15 cm (thân 10 + dự phòng 5) thành mặt nạ cấm, như <code>occupancy_buffer_inflate_</code>.</li>
+        <li><b>Ngưỡng + phình.</b> L &gt; 1,386 (p_occ 0,80, như EGO) là vật cản; phình đĩa 12 cm (thân 10 + dự phòng 2) thành mặt nạ cấm, như <code>occupancy_buffer_inflate_</code>.</li>
         <li><b>A\*.</b> Ô đi được = vùng đã đi ∧ ¬mặt nạ cấm. Đường còn lại 1 m phía trước đè lên mặt nạ: dừng, quét ±25°, chờ 3 s, rồi chạy lại A*.
           <div class="why">Dừng khẩn và giảm tốc dùng thẳng khoảng cách d, không đợi lưới xác nhận.</div></li>
       </ol>
@@ -477,13 +499,13 @@
         <table>
           <thead><tr><th></th><th>EGO-Planner (plan_env)</th><th>iot-ck</th></tr></thead>
           <tbody>
-            <tr><td>Cảm biến</td><td>Camera độ sâu, mỗi điểm ảnh một tia có điểm cuối chính xác</td><td class="diff">3 HC-SR04: một khoảng cách cho cả chùm ±15°</td></tr>
+            <tr><td>Cảm biến</td><td>Camera độ sâu, mỗi điểm ảnh một tia có điểm cuối chính xác</td><td class="diff">5 HC-SR04: một khoảng cách cho cả chùm ±15°</td></tr>
             <tr><td>Khi nào cập nhật</td><td>Mọi khung độ sâu (timer 50 ms)</td><td class="diff">Chỉ khi xe dời ≥ 3 cm / xoay ≥ 3°</td></tr>
             <tr><td>Trúng / trống</td><td>p_hit 0,65 / p_miss 0,35 (+0,62 / −0,62)</td><td>p_hit 0,65 × trọng số góc (1 ở trục, 0,5 ở mép) / p_miss 0,35</td></tr>
             <tr><td>Kẹp, ngưỡng</td><td>p_min 0,12, p_max 0,90, p_occ 0,80</td><td>Giữ nguyên</td></tr>
             <tr><td>Tia quá xa</td><td>Cắt ở max_ray_length 4,5 m, chỉ trống</td><td class="diff">d &gt; 1,2 m: chỉ trống, không ghi trúng; "không vang": trống tới 1,2 m</td></tr>
             <tr><td>Quên</td><td>Không giảm theo thời gian; đặt lại ô ngoài vùng cục bộ</td><td class="diff">Lớp tạm giảm về 0 (τ 25 s); lớp tĩnh gắn keyframe</td></tr>
-            <tr><td>Phình</td><td>obstacles_inflation 0,099 m (khối 3×3×3)</td><td>Đĩa 15 cm trên lưới 2D</td></tr>
+            <tr><td>Phình</td><td>obstacles_inflation 0,099 m (khối 3×3×3)</td><td>Đĩa 12 cm trên lưới 2D</td></tr>
             <tr><td>Lập đường</td><td>Tối ưu B-spline; A* chỉ để dẫn đoạn quỹ đạo bị va chạm</td><td class="diff">Chỉ A* (replan) + pure pursuit, xe chậm</td></tr>
           </tbody>
         </table>
@@ -531,10 +553,10 @@
       d: "Ngắt timer phát xung STEP cho 2 bánh và đếm tổng số bước. Số bước ra lệnh là odometry bánh xe cho SLAM (xe không có encoder)." },
     a4988: { x: 34, y: 560, t: "A4988 + Step 42", s: "×2 · vi bước 1/16", hw: "esp", dev: 1, file: "firmware/include/config.h",
       d: "Hai driver A4988 và động cơ bước 1,8°, vi bước 1/16 (3200 bước/vòng), bánh 65 mm. Chân STEP/DIR: trái 26/25, phải 19/18, EN chung 27." },
-    hcsr: { x: 34, y: 470, t: "HC-SR04 ×3", s: "0°, ±40° · ≤ 2 m", hw: "esp", dev: 1, plan: 1,
-      d: "Mặc định ba cảm biến hướng 0° và ±40° (chùm ±15°, phủ ~110° phía trước). TRIG GPIO32/33/4, ECHO GPIO34/35/23 qua cầu chia áp 1k/2k (5 V → 3,3 V). Số lượng, chân, vị trí, góc: chỉ sửa bảng SONAR_SENSORS trong firmware/include/config.h rồi nạp lại; ESP32 gửi bảng này cho Pi." },
+    hcsr: { x: 34, y: 470, t: "HC-SR04 ×5", s: "3 trước · 2 sau", hw: "esp", dev: 1, plan: 1,
+      d: "5 cảm biến trên khung tròn Ø14 cm: 3 trước (0°, ±36°, phủ ~±51°), 2 sau (±162°). TRIG GPIO32/33/4/13/14, ECHO GPIO34/35/23/5/15 qua cầu chia áp 3 trở 1 kΩ (5 V → 3,3 V). Số lượng, chân, vị trí, góc: chỉ sửa bảng SONAR_SENSORS trong firmware/include/config.h rồi nạp lại; ESP32 gửi bảng này cho Pi." },
     sonar: { x: 34, y: 380, t: "Siêu âm + dừng khẩn", s: "tuần tự ~15 Hz", hw: "esp", plan: 1, file: "firmware/src/sonar.cpp (mới)", rate: "~15 Hz / cảm biến",
-      d: "Phát TRIG lần lượt từng cảm biến, đo ECHO bằng ngắt nên không chặn vòng 400 Hz. Dừng khẩn tại chỗ: lệnh tiến mà giữa < 15 cm hoặc bên < 12 cm thì tốc độ đặt = 0, vẫn cho lùi và xoay." },
+      d: "Phát TRIG lần lượt từng cảm biến, đo ECHO bằng ngắt nên không chặn vòng 400 Hz. Đang chạy thì đo dày cảm biến nhìn về hướng chạy, cảm biến còn lại mỗi 200 ms. Dừng khẩn tại chỗ: lệnh tiến mà giữa < 17 cm hoặc bên < 15 cm (lùi: sau < 15 cm) thì tốc độ đặt = 0, vẫn cho xoay." },
     link: { x: 34, y: 670, w: 344, t: "Link UART 460800", s: "nhận VEL:v,t · gửi gói IMU 200 Hz", hw: "esp", file: "firmware/src/link.cpp", rate: "200 Hz ra, 10–20 Hz vào",
       d: "UART0 tới Pi. Nhận VEL:v,t (giới hạn 0,35 / 0,20 m/s, làm mượt 0,4 m/s², 0,5 s không có lệnh thì dừng). Gửi khung A5 5A + CRC8: gói IMU 32 B 200 Hz; bản 2.2 thêm khung SONAR (mỗi số đo) và SONAR_GEOM (bảng vị trí cảm biến)." },
 
@@ -574,11 +596,11 @@
     grid: { x: 1012, y: 430, t: "Vùng đã đi", s: "lưới 5 cm", hw: "pi", proc: "slam", file: "pi/slam/src/traversed_grid.cpp",
       d: "Dải ±5 cm quanh quỹ đạo tâm xe (planner chỉ đi trên đây) và dải rộng thân xe (hiển thị). Dựng lại từ quỹ đạo đã tối ưu sau mỗi lần đóng loop." },
     obst: { x: 848, y: 530, t: "Lưới log-odds", s: "tĩnh + tạm · 5 cm", hw: "pi", proc: "slam", plan: 1, file: "pi/slam/src/obstacle_grid.cpp (mới)",
-      d: "Cách cập nhật như EGO-Planner (xem hình bên dưới): rải chùm 7 tia, mỗi ô một lần trúng/trống, log-odds kẹp [−1,99; 2,20], ngưỡng 1,386, phình 15 cm. Lớp tĩnh gắn keyframe (khi tạo bản đồ), lớp tạm tự quên τ 25 s." },
+      d: "Cách cập nhật như EGO-Planner (xem hình bên dưới): rải chùm 7 tia, mỗi ô một lần trúng/trống, log-odds kẹp [−1,99; 2,20], ngưỡng 1,386, phình 12 cm. Xe đứng yên vẫn nhận số đo trúng gần (≤ 0,8 m) mỗi 0,3 s để vật mới chắn được xác nhận nhanh. Lớp tĩnh gắn keyframe (khi tạo bản đồ), lớp tạm tự quên τ 25 s." },
     planner: { x: 1012, y: 530, t: "A* + replan", s: "8 hướng · phạt mép", hw: "pi", proc: "slam", file: "pi/slam/src/planner.cpp",
-      d: "A* 8 hướng trên lưới 5 cm, không cắt góc, phạt ô sát mép, waypoint mỗi 0,15 m. Trừ mặt nạ vật cản; đường phía trước bị chặn thì quét ±25°, chờ 3 s, chạy lại A* từ vị trí hiện tại; thử lại mỗi 2 s, quá 30 s thì huỷ." },
+      d: "A* 8 hướng trên lưới 5 cm, không cắt góc, phạt ô sát mép, waypoint mỗi 0,15 m. Đi được: đường tâm; vùng thân xe đã quét cũng đi được nhưng đắt ×5 (nối các đoạn quỹ đạo song song). Đích chỉ dời vào vùng nối được với xe. Trừ mặt nạ vật cản; đường phía trước bị chặn thì quét ±25°, chờ 3 s, chạy lại A* từ vị trí hiện tại; thử lại mỗi 2 s, quá 30 s thì huỷ." },
     pp: { x: 1012, y: 640, t: "Pure pursuit", s: "lookahead 0,3 m", hw: "pi", proc: "slam", file: "pi/slam/src/controller.cpp", rate: "20 Hz",
-      d: "Bám đường trong frame odom: điểm nhìn trước 0,3 m theo chiều dài đường, xoay tại chỗ khi lệch > 50°, v ≤ 0,15 m/s. Trạng thái 'blocked', dừng 0,3 s sau khi xoay để siêu âm đo hướng mới, giới hạn v theo khoảng trống." },
+      d: "Bám đường trong frame odom: điểm nhìn trước 0,3 m theo chiều dài đường, xoay tại chỗ khi lệch > 50°, v ≤ 0,15 m/s. Trạng thái 'blocked', dừng 0,3 s sau khi xoay để siêu âm đo hướng mới, giới hạn v theo khoảng trống: từ 55 cm giảm dần còn 35 %, tới 20 cm dừng ngay (không qua giới hạn gia tốc)." },
 
     wsserver: { x: 468, y: 784, t: "WS server /audio", s: ":8765 · nhận PCM", hw: "pi", proc: "speech", plan: 1,
       d: "Speech-control mở WebSocket server cổng 8765, nhận khung PCM16 16 kHz từ ESP32 #2. Thay cho đọc mic I2S trên Pi bằng sounddevice; không cần overlay googlevoicehat." },
@@ -604,7 +626,7 @@
     ["link-spd", "link", "speedpi", "v đặt (đã làm mượt)", [[204, 670], [204, 306], [238, 306]]],
     ["link-integ", "link", "integ", "t quay (vi sai)", [[220, 670], [220, 486], [238, 486]]],
     ["hcsr-sonar", "hcsr", "sonar", "ECHO (ngắt)", null, 1],
-    ["sonar-spd", "sonar", "speedpi", "chặn tiến < 15 cm", [[174, 395], [190, 395], [190, 320], [238, 320]], 1],
+    ["sonar-spd", "sonar", "speedpi", "chặn tiến < 17 cm", [[174, 395], [190, 395], [190, 320], [238, 320]], 1],
     ["mpu-link", "mpu", "link", "IMU thô 200 Hz", [[34, 223], [22, 223], [22, 682], [34, 682]]],
     ["sonar-link", "sonar", "link", "khoảng cách (mm)", [[34, 410], [28, 410], [28, 704], [34, 704]], 1],
     ["step-link", "stepisr", "link", "tổng số bước", [[308, 606], [308, 670]]],
@@ -641,7 +663,7 @@
     ["graph-obst", "graph", "obst", "neo keyframe", [[1012, 368], [1004, 368], [1004, 520], [940, 520], [940, 530]], 1],
     ["loc-plan", "loc", "planner", "vị trí trên bản đồ", [[988, 463], [996, 463], [996, 544], [1012, 544]]],
     ["grid-plan", "grid", "planner", "ô đi được"],
-    ["obst-plan", "obst", "planner", "mặt nạ cấm 15 cm", null, 1],
+    ["obst-plan", "obst", "planner", "mặt nạ cấm 12 cm", null, 1],
     ["plan-pp", "planner", "pp", "waypoint 0,15 m"],
 
     ["audio-vad", "wsserver", "vad", "float32 16 kHz", null, 1],
@@ -661,8 +683,8 @@
     "step-a4988": ["GPIO", "STEP: xung (tối đa 16 kHz)\nDIR: mức logic · EN chung (LOW = chạy)", "tới 16 kHz"],
     "link-spd": ["Link::speed()", "tốc độ đặt (m/s), kẹp ±0,35\nlàm mượt 0,4 m/s², 0,5 s không lệnh → 0", "đọc mỗi 2,5 ms"],
     "link-integ": ["Link::turn()", "t (m/s chênh lệch mỗi bánh), kẹp ±0,20\n+ = quay phải", "đọc mỗi 2,5 ms"],
-    "hcsr-sonar": ["GPIO + ngắt", "TRIG: xung 10 µs\nECHO: độ rộng xung, 58 µs/cm\nlần lượt trái → giữa → phải, nghỉ 5 ms", "~15 Hz / cảm biến"],
-    "sonar-spd": ["biến trong RAM", "nếu cmdSpeed > 0 và (d_giữa < 150 mm hoặc d_bên < 120 mm)\n  → cmdSpeed = 0 (vẫn cho lùi, xoay)\nđổi trạng thái chặn → speedInt = 0", "400 Hz"],
+    "hcsr-sonar": ["GPIO + ngắt", "TRIG: xung 10 µs\nECHO: độ rộng xung, 58 µs/cm\nlần lượt #0 → #4, nghỉ 5 ms", "~15 Hz / cảm biến"],
+    "sonar-spd": ["biến trong RAM", "tiến: cảm biến trước (|hướng| < 90°) đo dưới ngưỡng → cmdSpeed = 0\nlùi: cảm biến sau đo dưới ngưỡng → cmdSpeed = 0\n  ngưỡng: giữa 150 mm, còn lại 120 mm; vẫn cho xoay tại chỗ\nđổi trạng thái chặn → speedInt = 0", "400 Hz"],
     "mpu-link": ["ImuPacket", "acc[3], gyro[3] int16\npitch float32 (rad, + = chúi tới)", "200 Hz"],
     "sonar-link": ["khung SONAR 0x03 + SONAR_GEOM 0x04", "SONAR, mỗi số đo một khung 7 B: u32 t_us · u8 idx · u16 mm\n  0 = không có vang, 0xFFFF = lỗi cảm biến\nSONAR_GEOM: bảng vị trí cảm biến lấy từ SONAR_SENSORS trong config.h\n  (x, y mm · hướng 0,01° · nửa góc chùm · ngưỡng dừng khẩn)\n  gửi lúc khởi động, mỗi 2 s, khi Pi gửi INFO. Pi không có cấu hình vị trí cảm biến", "~15 Hz / cảm biến"],
     "step-link": ["ImuPacket", "steps[2] int32: tổng số bước trái, phải (+ = lăn tới)", "200 Hz"],
@@ -679,7 +701,7 @@
     "cam-bridge": ["SlamBridge.push_image", "ảnh xám 640×480 u8 + t (monotonic, giữa thời gian phơi)\nnode chưa nhận khung trước → bỏ khung này", "15 Hz"],
     "esp-bridge": ["push_mcu / push_sonar / push_sonar_geom", "'M' McuRecord 52 B: f64 t · u32 t_us · u16 seq · i32 steps[2]\n  f32 gyro[3] rad/s · f32 acc[3] m/s² · f32 pitch · u8 state · u8 flags\n'S' SonarRecord 11 B: f64 t (đồng hồ Pi) · u8 idx · u16 mm\n'G' nguyên khung SONAR_GEOM của ESP32\n(cùng định dạng file log .slamlog để replay)", "200 Hz + ~45/s"],
     "esp-arb": ["thuộc tính EspLink", "khoảng trống phía trước d (m):\n  giữa, và cảm biến bên nếu vật nằm trong hành lang thân xe\ntuổi số đo (> 0,5 s → coi như không biết)", "200 Hz"],
-    "arb-esp": ["EspLink.set_velocity", "v, t sau giới hạn: |v| ≤ 0,20, |t| ≤ 0,10\nv ≤ v_max·(d − 0,15)/(0,50 − 0,15) khi tiến\nwatchdog 0,4 s không có lệnh mới → 0", "gửi lại 10 Hz"],
+    "arb-esp": ["EspLink.set_velocity", "v, t sau giới hạn: |v| ≤ 0,20, |t| ≤ 0,10\nv ≤ v_max·(0,35 + 0,65·(d − 0,20)/(0,55 − 0,20)), d ≤ 0,20 → 0\náp lại ngay mỗi số đo siêu âm mới\nwatchdog 0,4 s không có lệnh mới → 0", "gửi lại 10 Hz"],
     "esp-voice": ["VoiceControl.on_imu", "steps → quãng (m) · gyro + pitch → tốc độ quay trục đứng\nbias gyro học khi xe đứng yên", "200 Hz"],
     "voice-arb": ["Robot.drive(source='voice')", "v, t (t = −ω·b/2) theo profile hãm √(2·a·còn lại)", "20 Hz"],
     "pp-arb": ["stdout → on_cmd", "{\"type\":\"cmd\",\"v\":…,\"w\":…,\"t\":…,\"active\":true}\nt = −ω·wheel_base/2 · Robot.drive(source='nav')", "20 Hz"],
@@ -696,7 +718,7 @@
     "graph-obst": ["rebuild lớp tĩnh", "tư thế keyframe đã tối ưu\n→ chiếu lại mọi số đo gắn keyframe vào lưới tĩnh", "sau mỗi lần tối ưu"],
     "loc-plan": ["tư thế xe trên map", "T_map_odom ∘ odom (x, y, θ)", "khi lập đường"],
     "grid-plan": ["TraversedGrid", "center (u8, 5 cm) + distance transform → ô đi được, phạt mép", "khi lập đường"],
-    "obst-plan": ["mặt nạ u8", "ô có L > 1,386 (tĩnh ∪ tạm), phình đĩa 15 cm\n→ ô cấm cho A* và cho kiểm tra 'đường bị chặn'", "khi lập đường + 20 Hz kiểm tra"],
+    "obst-plan": ["mặt nạ u8", "ô có L > 1,386 (tĩnh ∪ tạm), phình đĩa 12 cm\n→ ô cấm cho A* và cho kiểm tra 'đường bị chặn'", "khi lập đường + 20 Hz kiểm tra"],
     "plan-pp": ["Controller::start", "waypoint (map) mỗi 0,15 m + chỉ số điểm phải chạm (nhiệm vụ)\nhướng cuối tuỳ chọn", "khi lập / lập lại đường"],
     "audio-vad": ["hàng đợi trong tiến trình", "float32 16 kHz, khối 512 mẫu (32 ms)\nlọc DC + khuếch đại (--gain)", "31 khối/s"],
     "vad-asr": ["stream.accept_waveform", "mẫu thô từ lúc VAD bật (gồm 0,5 s đệm trước)\nchốt câu khi im 0,6 s", "theo câu"],
@@ -740,12 +762,12 @@
         ["cmd ra stdout → Phân xử → VEL xuống ESP32.", ["pp-arb", ...TO_MCU]]] },
     { id: "obst", name: "Vật cản (siêu âm)", c: "var(--f-obst)",
       d: "Ba lớp bảo vệ. Firmware dừng khẩn không phụ thuộc Pi; robotd giảm tốc cho mọi nguồn lệnh; slam_node nhớ vật cản bằng log-odds kiểu EGO và chạy lại A*.",
-      steps: [["3 HC-SR04 đo lần lượt; ESP32 chặn lệnh tiến khi vật < 15 cm.", ["hcsr-sonar", "sonar-spd"]],
+      steps: [["5 HC-SR04 đo lần lượt; ESP32 chặn tiến (cảm biến trước) / lùi (cảm biến sau) khi vật quá sát.", ["hcsr-sonar", "sonar-spd"]],
         ["Mỗi số đo một khung SONAR lên Pi; ESP32 gửi kèm bảng vị trí cảm biến (SONAR_GEOM).", ["sonar-link", "link-esp"]],
         ["Phân xử giảm tốc theo d cho web, goto, giọng nói.", ["esp-arb"]],
         ["slam_node: rải chùm 7 tia, cập nhật log-odds (cổng theo vị trí).", ["esp-bridge", "bridge-obst"]],
         ["Lớp tĩnh dựng lại theo keyframe đã tối ưu.", ["graph-obst"]],
-        ["Ngưỡng + phình 15 cm → mặt nạ; đường bị chặn: quét, chờ 3 s, chạy lại A*.", ["obst-plan", "plan-pp", "pp-arb"]]] },
+        ["Ngưỡng + phình 12 cm → mặt nạ; đường bị chặn: quét, chờ 3 s, chạy lại A*.", ["obst-plan", "plan-pp", "pp-arb"]]] },
     { id: "voice", name: "Giọng nói", c: "var(--f-voice)",
       d: "Mic trên ESP32 #2 gửi PCM thô qua WiFi; Pi là server và nhận dạng. Web luôn được ưu tiên hơn giọng nói.",
       steps: [["INMP441 → ESP32 #2 đọc I2S DMA, đổi PCM16 khung 20 ms.", ["inmp-i2s", "i2s-ws"]],
@@ -1108,9 +1130,9 @@
       d: ["VIN ← 5 V nhánh riêng; GND ← XL4016 OUT−; 3V3 → GY-521 + VDD hai A4988.",
         "Board DevKit hạ 5 V → 3,3 V bằng AMS1117 (~800 mA).",
         "Không lấy nguồn ESP32 từ chân 5 V của Pi: Pi sụt áp là ESP32 khởi động lại (brownout) và xe ngã."] },
-    hc: { x: 920, y: 330, w: 200, h: 60, t: "HC-SR04 ×3", s: "VCC 5 V · TRIG / ECHO", k: "mod", layer: "logic",
-      d: ["VCC ← nhánh 5 V của ESP32; GND chung; TRIG 32/33/4; ECHO 34/35/23 qua cầu chia 1 kΩ / 2 kΩ.",
-        "Mỗi cảm biến ~15 mA, đỉnh lúc phát xung. Vị trí lắp: hướng 0°, ±40°, cao 15–20 cm, ngửa ~5°.",
+    hc: { x: 920, y: 330, w: 200, h: 60, t: "HC-SR04 ×5", s: "VCC 5 V · TRIG / ECHO", k: "mod", layer: "logic",
+      d: ["VCC ← nhánh 5 V của ESP32; GND chung; TRIG 32/33/4/13/14; ECHO 34/35/23/5/15 qua cầu chia 3 trở 1 kΩ.",
+        "Mỗi cảm biến ~15 mA, đỉnh lúc phát xung. Khung tròn Ø14 cm: 3 trước 0°/±36°, 2 sau ±162°; ngửa ~5°.",
         "Vị trí / góc thật: ghi vào bảng SONAR_SENSORS trong firmware, ESP32 gửi lên Pi."] },
     gy: { x: 920, y: 440, w: 200, h: 50, t: "GY-521 (MPU-6050)", s: "VCC ← 3V3 · I2C", k: "mod", layer: "logic",
       d: ["VCC ← 3V3 ESP32, GND, SDA → 21, SCL → 22, AD0 → GND.",
@@ -1136,7 +1158,7 @@
         "Dây thường, đi cạnh dây STEP/DIR/EN.",
         "Đây là chỗ DUY NHẤT miền mass động cơ gặp miền mass logic. Không nối thêm dây giữa cực − khay động cơ và cực − khay 3: hai đường song song tạo vòng mass, dòng động cơ sẽ chia sang dây logic."] },
     { id: "lg2", c: "gnd", layer: "gnd", pts: [[650, 294], [685, 294]], lbl: "GND logic A4988 phải", d: ["GND logic A4988 phải nhập vào cùng dây về GND ESP32.", "", "Như trên."] },
-    { id: "step", c: "sig", pts: [[702, 340], [702, 84], [650, 84]], lbl: "STEP/DIR/EN trái", d: ["ESP32 → A4988 trái: STEP 26, DIR 25, EN 27 (chung).", "EN có trở 10 kΩ kéo lên VDD (LOW = chạy).", "Trở 100 Ω nối tiếp gần ESP32 (tuỳ chọn) làm mềm sườn xung, bớt dội trên dây dài."] },
+    { id: "step", c: "sig", pts: [[702, 340], [702, 84], [650, 84]], lbl: "STEP/DIR/EN trái", d: ["ESP32 → A4988 trái: STEP 26, DIR 25, EN 27 (chung), nối thẳng.", "EN cần trở kéo lên VDD (LOW = chạy); board chưa có thì dùng 1 kΩ.", "Đi xa dây động cơ; không cần trở nối tiếp."] },
     { id: "step2", c: "sig", pts: [[702, 274], [650, 274]], lbl: "STEP/DIR/EN phải", d: ["ESP32 → A4988 phải: STEP 19, DIR 18, EN 27.", "", "Như trên."] },
     { id: "xin", c: "batt", layer: "logic", pts: [[190, 582], [420, 582]], lbl: "+ khay 3 → XL4016 IN+", d: ["+ khay 3 → công tắc + cầu chì → IN+ XL4016.", "Dây ≥ 0,5 mm².", ""] },
     { id: "xgnd", c: "gnd", layer: "gnd", pts: [[190, 612], [420, 612]], lbl: "− khay 3 → XL4016 IN−", d: ["Cực − khay 3 → IN− XL4016.", "", "IN− và OUT− của XL4016 nối chung: đây là mass logic."] },
@@ -1147,49 +1169,29 @@
     { id: "ge1", c: "gnd", layer: "gnd", pts: [[620, 606], [620, 436], [660, 436]], lbl: "OUT− → GND ESP32 #1", d: ["Cọc OUT− XL4016 → GND ESP32 #1, chạy cạnh dây 5 V.", "", ""] },
     { id: "v5e2", c: "v5", layer: "logic", pts: [[640, 580], [640, 700], [660, 700]], lbl: "5 V → ESP32 #2", d: ["Nhánh 5 V riêng → VIN ESP32 #2.", "", "Hoặc dùng sạc dự phòng USB riêng nếu ESP32 #2 đặt xa xe."] },
     { id: "ge2", c: "gnd", layer: "gnd", pts: [[620, 606], [620, 720], [660, 720]], lbl: "OUT− → GND ESP32 #2", d: ["Cọc OUT− → GND ESP32 #2.", "", ""] },
-    { id: "shc", c: "sig", pts: [[860, 360], [920, 360]], lbl: "TRIG / ECHO", d: ["TRIG 32 / 33 / 4 nối thẳng; ECHO 34 / 35 / 23 qua cầu chia 1 kΩ + 2 kΩ.", "Chân 34, 35 chỉ vào (không kéo lên trong), hợp với ECHO.", "ECHO 5 V vào thẳng ESP32 sẽ hỏng chân dần."] },
+    { id: "shc", c: "sig", pts: [[860, 360], [920, 360]], lbl: "TRIG / ECHO", d: ["TRIG 32 / 33 / 4 nối thẳng; ECHO 34 / 35 / 23 qua cầu chia 3 trở 1 kΩ (1 nối tiếp + 2 xuống GND).", "Chân 34, 35 chỉ vào (không kéo lên trong), hợp với ECHO.", "ECHO 5 V vào thẳng ESP32 sẽ hỏng chân dần."] },
     { id: "si2c", c: "sig", pts: [[860, 430], [890, 430], [890, 465], [920, 465]], lbl: "I2C 21/22 + 3V3", d: ["SDA 21, SCL 22, 3V3 → VCC, GND; AD0 → GND.", "≤ 15 cm, xoắn với GND.", ""] },
-    { id: "suart", c: "sig", pts: [[840, 450], [840, 530], [930, 530], [930, 562]], lbl: "UART + GND", d: ["ESP32 TX0 (GPIO1) → 1 kΩ → Pi chân 10; Pi chân 8 → 1 kΩ → ESP32 RX0 (GPIO3); GND ESP32 ↔ Pi chân 14.",
+    { id: "suart", c: "sig", pts: [[840, 450], [840, 530], [930, 530], [930, 562]], lbl: "UART + GND", d: ["ESP32 TX0 (GPIO1) → Pi chân 10; Pi chân 8 → ESP32 RX0 (GPIO3); GND ESP32 ↔ Pi chân 14. Nối thẳng (thêm 1 kΩ mỗi dây nếu hay bật / tắt Pi riêng).",
       "460800 baud, 3,3 V cả hai phía (không cần chuyển mức).", "Dây GND chạy cùng bó với TX/RX, xoắn: dòng hồi của tín hiệu đi sát tín hiệu, ít nhiễu."] },
     { id: "si2s", c: "sig", pts: [[860, 712], [930, 712], [930, 722], [1000, 722]], lbl: "I2S 26/25/33", d: ["SCK → 26, WS → 25, SD → 33, L/R → GND.", "", "Dây ≤ 10 cm."] },
   ];
 
   const PART = [
-    { id: "tvs1", x: 340, y: 4, w: 130, h: 28, t: "TVS + 470 µF", at: [405, 62],
-      d: ["Giữa + và − ngay sau công tắc + cầu chì khay 1.", "Tụ 470 µF / 35 V + diode TVS SMBJ20A (vạch cathode về +).",
-        "Xe cân bằng hãm liên tục: động cơ bước đẩy điện ngược về VMOT. Tụ hấp thụ, TVS kẹp gai trước khi vượt 35 V (giới hạn A4988)."] },
-    { id: "cA1", x: 500, y: 2, w: 150, h: 26, t: "100 µF + 100 nF", at: [560, 30],
-      d: ["Chân VMOT–GND của A4988 trái, sát board (chân tụ ≤ 1 cm).", "100 µF / 35 V điện phân low-ESR + 100 nF gốm song song.",
-        "Bắt buộc (Pololu: tối thiểu 47 µF). Thiếu tụ này, gai LC khi cắm / chạy có thể cháy A4988 ngay."] },
-    { id: "tvs2", x: 340, y: 194, w: 130, h: 28, t: "TVS + 470 µF", at: [405, 252],
-      d: ["Sau công tắc + cầu chì khay 2.", "470 µF / 35 V + SMBJ20A.", "Như khay 1."] },
-    { id: "cA2", x: 500, y: 192, w: 150, h: 26, t: "100 µF + 100 nF", at: [560, 220],
-      d: ["VMOT–GND A4988 phải, sát board.", "100 µF / 35 V + 100 nF.", "Bắt buộc."] },
-    { id: "cA4vdd", x: 708, y: 120, w: 96, h: 22, t: "100 Ω ×5", at: [702, 140],
-      d: ["Nối tiếp trên STEP, DIR (hai driver) và EN, đặt gần chân ESP32. Thêm tụ 100 nF ở VDD–GND logic mỗi A4988.", "Trở 100 Ω (tuỳ chọn) · tụ 100 nF.",
-        "Trở làm mềm sườn xung, bớt dội và bớt nhiễu phát ra trên dây dài. Tụ lọc nguồn logic của driver."] },
-    { id: "cXin", x: 330, y: 640, w: 150, h: 26, t: "220 µF + 100 nF", at: [395, 612],
-      d: ["Đầu vào XL4016 (cọc IN+ / IN−).", "220 µF / 35 V + 100 nF.", "Buck kéo dòng theo xung; tụ giữ đầu vào ổn định, nhất là khi pin đã vơi."] },
-    { id: "cPi", x: 880, y: 668, w: 200, h: 26, t: "1000 µF + 100 nF", at: [980, 662],
-      d: ["Chân 5 V (2/4) – GND (6) của Pi, ở đầu dây phía Pi.", "1000 µF / 16 V + 100 nF.",
-        "Pi tăng tải đột ngột (camera, SLAM, WiFi) và dây có điện trở: tụ giữ áp trong lúc buck chưa kịp bù."] },
-    { id: "cVin", x: 660, y: 454, w: 98, h: 24, t: "VIN 100µ+100n", at: [700, 450],
-      d: ["Chân VIN–GND ESP32 #1.", "100 µF / 16 V + 100 nF.", "Ổn định đầu vào AMS1117 trên board."] },
-    { id: "c3v3", x: 762, y: 454, w: 98, h: 24, t: "3V3 10µ+100n", at: [810, 450],
-      d: ["Chân 3V3–GND ESP32 #1.", "10 µF + 100 nF.", "Chống brownout reset (ESP32 khởi động lại giữa chừng = xe ngã)."] },
-    { id: "cHc", x: 920, y: 394, w: 200, h: 24, t: "mỗi cái 47 µF + 100 nF", at: [1020, 390],
-      d: ["VCC–GND ngay trên mỗi HC-SR04.", "47 µF / 16 V + 100 nF, ×3.", "Mỗi lần phát xung cảm biến kéo dòng đỉnh, làm gợn nhánh 5 V chung với ESP32."] },
-    { id: "rDiv", x: 866, y: 338, w: 50, h: 18, t: "1k/2k", at: [891, 360],
-      d: ["Trên dây ECHO mỗi HC-SR04: ECHO → 1 kΩ → [điểm giữa → GPIO] → 2 kΩ → GND.", "1 kΩ + 2 kΩ (hoặc 2,2 kΩ), ×3.", "Hạ 5 V xuống ~3,3 V cho chân ESP32."] },
-    { id: "cGy", x: 920, y: 494, w: 200, h: 24, t: "10µ + 100n · không thêm trở", at: [1020, 490],
-      d: ["VCC–GND sát GY-521.", "10 µF + 100 nF. Không lắp thêm trở kéo lên (module có sẵn).", "Nguồn IMU sạch thì gyro / gia tốc ít nhiễu."] },
-    { id: "rUart", x: 846, y: 504, w: 72, h: 22, t: "1 kΩ ×2", at: [840, 515],
-      d: ["Nối tiếp trên mỗi dây UART (TX→RX), đặt gần ESP32.", "1 kΩ ×2 (470 Ω–1 kΩ đều được).",
-        "Một bên chưa có điện / mass lệch: trở hạn dòng chảy qua diode bảo vệ của chân, tránh nuôi ngược ESP32 qua chân TX của Pi."] },
-    { id: "cMic", x: 660, y: 744, w: 200, h: 22, t: "VIN 100µ · 3V3 220µ+100n", at: [760, 740],
-      d: ["VIN–GND và 3V3–GND ESP32 #2.", "100 µF ở VIN; 220 µF / 10 V + 100 nF ở 3V3.", "WiFi kéo đỉnh 300–500 mA."] },
-    { id: "cInmp", x: 1000, y: 748, w: 140, h: 22, t: "10 µF + 100 nF", at: [1070, 744],
-      d: ["VDD–GND sát INMP441.", "10 µF + 100 nF.", "Bớt ù / rè do nguồn trong âm thanh thu được."] },
+    { id: "cA1", x: 520, y: 2, w: 110, h: 26, t: "470 µF", at: [575, 30],
+      d: ["VMOT–GND A4988 trái, sát board, chân tụ ngắn; chân dài (+) vào VMOT.", "470 µF / 35 V điện phân low-ESR.",
+        "Bắt buộc (Pololu: tối thiểu 47 µF). Hấp thụ gai điện áp khi động cơ đóng ngắt và khi hãm; thiếu tụ có thể cháy A4988 ngay."] },
+    { id: "cA2", x: 520, y: 192, w: 110, h: 26, t: "470 µF", at: [575, 220],
+      d: ["VMOT–GND A4988 phải, sát board.", "470 µF / 35 V.", "Bắt buộc."] },
+    { id: "cPi", x: 930, y: 668, w: 140, h: 26, t: "470 µF", at: [1000, 662],
+      d: ["Chân 5 V (2/4) – GND (6) của Pi, ở đầu dây phía Pi.", "470 µF / 35 V (cùng loại).",
+        "Pi tăng tải đột ngột (camera, SLAM, WiFi) và dây có điện trở: tụ giữ áp trong lúc buck chưa kịp bù, tránh báo thiếu áp."] },
+    { id: "cVin", x: 660, y: 454, w: 120, h: 24, t: "VIN 470 µF", at: [720, 450],
+      d: ["Chân VIN–GND ESP32 #1.", "470 µF / 35 V (cùng loại).", "Giữ áp đầu vào khi 5 V bị kéo sụt: ESP32 khởi động lại giữa chừng là xe ngã."] },
+    { id: "rDiv", x: 862, y: 338, w: 54, h: 18, t: "3×1kΩ", at: [889, 360],
+      d: ["Trên dây ECHO mỗi HC-SR04: ECHO → 1 kΩ → [điểm giữa → GPIO] → 1 kΩ → 1 kΩ → GND.", "3 trở 1 kΩ mỗi cảm biến, 15 cái tất cả.",
+        "Hạ 5 V xuống ~3,3 V cho chân ESP32. Hai trở (1 + 1) chỉ ra 2,5 V, sát ngưỡng đọc mức cao, dễ sai."] },
+    { id: "cMic", x: 660, y: 744, w: 140, h: 22, t: "3V3 470 µF", at: [730, 740],
+      d: ["Chân 3V3–GND ESP32 #2.", "470 µF / 35 V (cùng loại).", "WiFi phát kéo đỉnh 300–500 mA; thiếu tụ thì ESP32 tự khởi động lại, âm thanh bị ngắt."] },
   ];
 
   const LAYERS = [["all", "Tất cả"], ["motor", "Nguồn động cơ"], ["logic", "Nguồn 5 V logic"], ["gnd", "Mass"], ["sig", "Tín hiệu"], ["part", "Tụ & trở"]];
@@ -1279,12 +1281,12 @@
   function panelIntro() {
     const L = LAYERS.find((x) => x[0] === layer);
     const txt = {
-      all: "Mỗi khay pin một việc; mass hai miền chỉ gặp nhau ở chân GND logic của A4988. Nhãn tím là tụ / trở cần lắp thêm.",
-      motor: "Dòng lớn, đóng ngắt liên tục: dây to, ngắn, mỗi khay một A4988. Tụ 100 µF sát VMOT là bắt buộc; tụ 470 µF + TVS ở đầu khay hấp thụ điện ngược khi hãm.",
+      all: "Mỗi khay pin một việc; mass hai miền chỉ gặp nhau ở chân GND logic của A4988. Nhãn tím là chỗ lắp: 5 tụ 470 µF / 35 V và 15 trở 1 kΩ.",
+      motor: "Dòng lớn, đóng ngắt liên tục: dây to, ngắn, mỗi khay một A4988. Tụ 470 µF sát VMOT mỗi A4988 là bắt buộc; pin nối thẳng tự hấp thụ điện ngược khi hãm (tắt công tắc khi xe đứng yên).",
       logic: "Khay 3 → XL4016 5,15 V → mỗi tải một cặp dây riêng từ cọc ra (hình sao). Tụ lớn đặt ở đầu dây phía tải, không chỉ ở buck.",
       gnd: "Dòng động cơ về thẳng pin bằng dây to. Mass logic (Pi, ESP32, cảm biến) nối với miền động cơ đúng một chỗ: chân GND logic A4988. Không nối thêm dây giữa các cực −.",
-      sig: "Tín hiệu đều 3,3 V. ECHO 5 V phải qua cầu chia. Dây UART có trở 1 kΩ và dây GND đi kèm; I2C và I2S ngắn, xa dây động cơ.",
-      part: "15 vị trí tụ / trở. Bấm từng nhãn để xem giá trị, chỗ lắp và lý do; danh sách mua đủ ở bảng bên dưới.",
+      sig: "Tín hiệu đều 3,3 V. ECHO 5 V phải qua cầu chia. Dây UART nối thẳng, có dây GND đi kèm; I2C và I2S ngắn, xa dây động cơ.",
+      part: "Chỉ hai loại: tụ 470 µF / 35 V (5 chỗ) và trở 1 kΩ (15 cái, cầu chia ECHO). Bấm từng nhãn để xem chỗ lắp; danh sách mua ở bảng bên dưới.",
     }[layer];
     panel.innerHTML = `<div class="eyebrow">Lắp mạch</div><h2>${esc(L[1])}</h2><p>${esc(txt)}</p>
       <p class="hint" style="color:var(--muted);font-size:13px;margin:0">Bấm một khay, module, dây hoặc nhãn tím để xem chi tiết. Lọc theo lớp ở thanh phía trên.</p>`;
@@ -1304,10 +1306,10 @@
   // ---- sơ đồ chân A4988 (thẻ bên dưới)
   const ap = document.getElementById("a4p");
   if (ap) {
-    const left = [["ENABLE", "GPIO27 (10k lên VDD)"], ["MS1", "→ VDD"], ["MS2", "→ VDD"], ["MS3", "→ VDD (1/16)"],
+    const left = [["ENABLE", "GPIO27 (kéo lên VDD)"], ["MS1", "→ VDD"], ["MS2", "→ VDD"], ["MS3", "→ VDD (1/16)"],
       ["RESET", "nối với SLEEP"], ["SLEEP", "nối với RESET"], ["STEP", "GPIO26 trái/19 phải"], ["DIR", "GPIO25 trái/18 phải"]];
-    const right = [["VMOT", "+ khay (100 µF+100 nF)", "wp"], ["GND", "− khay (dây to)", "wg"], ["2B", "cuộn 2", "wp"], ["2A", "cuộn 2", "wp"],
-      ["1A", "cuộn 1", "wp"], ["1B", "cuộn 1", "wp"], ["VDD", "3V3 ESP32 (+100 nF)", "wr"], ["GND", "GND ESP32", "wg"]];
+    const right = [["VMOT", "+ khay (tụ 470 µF)", "wp"], ["GND", "− khay (dây to)", "wg"], ["2B", "cuộn 2", "wp"], ["2A", "cuộn 2", "wp"],
+      ["1A", "cuộn 1", "wp"], ["1B", "cuộn 1", "wp"], ["VDD", "3V3 ESP32", "wr"], ["GND", "GND ESP32", "wg"]];
     left.forEach(([p, c], i) => {
       const y = 34 + i * 25;
       el("rect", { class: "pin", x: 168, y: y - 6, width: 12, height: 12, rx: 2 }, ap);

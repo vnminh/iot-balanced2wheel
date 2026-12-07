@@ -49,16 +49,28 @@
 //   { TRIG, ECHO, x_mm, y_mm, hướng_độ, nửa_góc_chùm_độ, dừng_khẩn_mm }
 //   x_mm, y_mm : vị trí cảm biến so với TÂM TRỤC BÁNH, x tới trước, y sang TRÁI
 //   hướng_độ   : trục chùm so với hướng xe, + = sang trái
-//   dừng_khẩn  : lệnh TIẾN bị chặn khi cảm biến này đo gần hơn (0 = không dùng để dừng)
-// HC-SR04 cấp 5 V: ECHO phải qua cầu chia áp 1k / 2k xuống 3,3 V. ECHO nên dùng chân chỉ-vào 34/35/36/39 hoặc
-// chân trống bất kỳ; TRIG chân ra bất kỳ (không trùng chân đã dùng ở trên, tránh 0, 2, 12, 15 lúc khởi động).
-#define SONAR_SENSORS                 \
-  {32, 34,  80,  50,  40, 15, 120},   \
-  {33, 35,  90,   0,   0, 15, 150},   \
-  { 4, 23,  80, -50, -40, 15, 120}
+//   dừng_khẩn  : cảm biến nhìn tới trước (|hướng| < 90°) chặn lệnh TIẾN, nhìn ra sau chặn lệnh LÙI khi đo gần hơn
+//                ngưỡng này (0 = không dùng để dừng)
+// HC-SR04 cấp 5 V: ECHO phải qua cầu chia áp 1k / 2k xuống 3,3 V. ECHO nên dùng chân chỉ-vào 34/35 (36/39 nếu board
+// có) hoặc chân trống bất kỳ; TRIG chân ra bất kỳ (không trùng chân đã dùng ở trên). TRIG KHÔNG dùng 0, 2, 12, 15:
+// TRIG của HC-SR04 có trở kéo lên, G12 cao lúc bật nguồn -> flash 1,8 V -> ESP32 khởi động lại liên tục.
+//
+// Bố trí hiện tại: 5 cảm biến trên khung tròn Ø14 cm (tâm = tâm trục bánh), mặt lưng mạch tiếp tuyến với vòng R = 70 mm,
+// mạch dài 45 mm, các mạch kề nhau chạm mép: góc giữa hai trục = 2·atan(22,5/70) ≈ 35,6°. Đối xứng qua trục X của MPU.
+//   3 trước: 0°, ±35,6°  ·  2 sau: 180° ± 17,8° (chạm mép nhau đúng trên trục X)
+// Board không có G36/G39 (chân lớn nhất là 35) nên ECHO #3 = GPIO5, #4 = GPIO15. Cả hai là chân strapping nhưng cầu
+// chia kéo chúng về GND lúc khởi động: GPIO5 thấp vẫn boot bình thường, GPIO15 thấp chỉ tắt dòng log ROM lúc boot.
+#define SONAR_SENSORS                    \
+  {32, 34,  57,  41,   36, 15, 150},     /* #0 trước-trái  */ \
+  {33, 35,  70,   0,    0, 15, 170},     /* #1 trước-giữa  */ \
+  { 4, 23,  57, -41,  -36, 15, 150},     /* #2 trước-phải  */ \
+  {13,  5, -67,  21,  162, 15, 150},     /* #3 sau-trái    */ \
+  {14, 15, -67, -21, -162, 15, 150}      /* #4 sau-phải    */
 #define SONAR_MAX_RANGE_MM  2000      // xa hơn coi như "không có vang"
 #define SONAR_GAP_US        5000      // nghỉ giữa 2 lần phát (chờ tiếng dội tắt, chống nhiễu chéo)
 #define SONAR_FRESH_MS      300       // số đo cũ hơn không dùng để dừng khẩn
+#define SONAR_SIDE_MS       200       // đang chạy: cảm biến KHÔNG nhìn về hướng chạy chỉ đo lại sau chừng này ms,
+                                      // thời gian còn lại dành cho cảm biến phía trước mặt (đo dày hơn, dừng sớm hơn)
 #define SONAR_GEOM_PERIOD_MS 2000     // gửi lại bảng vị trí cảm biến
 
 // ------------------------------- CƠ KHÍ -------------------------------------
