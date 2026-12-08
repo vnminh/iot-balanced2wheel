@@ -1,7 +1,7 @@
 @echo off
 rem ==========================================================================
 rem  Nap firmware AO (testfirmware.md muc 3): bam dup file nay la chay.
-rem  Mo 3 cua so: ESP32 #1 gia (xe), ESP32 #2 gia (mic), robotd; roi mo trinh duyet.
+rem  Mo 3 cua so: ESP32 #1 gia (xe), ESP8266 gia (khoi dieu khien, cong USB), robotd; roi mo trinh duyet.
 rem  Tat het: dong 3 cua so do (hoac Ctrl+C trong tung cua so).
 rem ==========================================================================
 cd /d "%~dp0.."
@@ -29,9 +29,9 @@ echo Tao file .bin gia trong pi\tools\fake_bins\ ...
 %PY% tools\make_fake_bin.py
 
 start "1. ESP32 #1 GIA (xe) - go b / r + Enter o day" cmd /k %PY% tools\fake_esp32.py --mode uart --port 7000
-start "2. ESP32 #2 GIA (mic)" cmd /k %PY% tools\fake_esp32.py --mode usb --port 7001 --fw iot-ck-mic-1.0 --ota 7081
+start "2. ESP8266 GIA (board A / B, cong USB)" cmd /k %PY% tools\fake_esp32.py --mode usb --port 7001 --fw iotck-esp8266-1.0
 timeout /t 2 /nobreak >nul
-start "3. robotd (nap ao)" cmd /k "set IOTCK_ESPTOOL=tools\mock_esptool.py&& set IOTCK_OTA_HOST=127.0.0.1:7081&& %PY% -m robot.main --port socket://127.0.0.1:7000 --no-camera --no-slam --no-voice"
+start "3. robotd (nap ao)" cmd /k "set IOTCK_ESPTOOL=tools\mock_esptool.py&& %PY% -m robot.main --port socket://127.0.0.1:7000 --no-camera --no-slam --no-voice"
 echo Cho robotd khoi dong...
 timeout /t 5 /nobreak >nul
 start "" "http://localhost:8080/#firmware"

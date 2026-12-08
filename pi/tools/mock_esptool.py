@@ -30,6 +30,9 @@ def fatal(msg: str) -> None:
     raise SystemExit(2)
 
 
+CHIP = "ESP32"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chip", default="auto")
@@ -45,6 +48,9 @@ def main() -> int:
 
     out("esptool.py v4.13.0 (MÔ PHỎNG: pi/tools/mock_esptool.py)")
     out(f"Serial port {a.port}")
+    esp8266 = a.chip.lower() == "esp8266"   # khối điều khiển (controller/board_a, board_b): ảnh nạp ở 0x0
+    global CHIP
+    CHIP = "ESP8266" if esp8266 else "ESP32"
     m = re.fullmatch(r"socket://([^:/]+):(\d+)", a.port)
     if not m:
         fatal(f"Could not open {a.port}, the port is busy or doesn't exist.\n"
@@ -76,12 +82,17 @@ def main() -> int:
         time.sleep(0.4)
     out()
     if not ok:
-        fatal("Failed to connect to ESP32: Wrong boot mode detected (0x13)! The chip needs to be in download mode.\n"
+        fatal(f"Failed to connect to {CHIP}: Wrong boot mode detected (0x13)! The chip needs to be in download mode.\n"
               "For troubleshooting steps visit: https://docs.espressif.com/projects/esptool/en/latest/troubleshooting.html")
     mac, size = req("SIMID").split()[1:3]
-    out("Chip is ESP32-D0WD-V3 (revision v3.1)")
-    out("Features: WiFi, BT, Dual Core, 240MHz, VRef calibration in efuse, Coding Scheme None")
-    out("Crystal is 40MHz")
+    if esp8266:
+        out("Chip is ESP8266EX")
+        out("Features: WiFi")
+        out("Crystal is 26MHz")
+    else:
+        out("Chip is ESP32-D0WD-V3 (revision v3.1)")
+        out("Features: WiFi, BT, Dual Core, 240MHz, VRef calibration in efuse, Coding Scheme None")
+        out("Crystal is 40MHz")
     out(f"MAC: {mac}")
     out("Uploading stub...")
     out("Running stub...")
@@ -106,9 +117,9 @@ def main() -> int:
                 data = open(path, "rb").read()
             except OSError as e:
                 fatal(f"{e}")
-            if off in (0x1000, 0x10000) and data[:1] != b"\xe9":
+            if off in ((0x0,) if esp8266 else (0x1000, 0x10000)) and data[:1] != b"\xe9":
                 out(f"Warning: Image file at 0x{off:x} doesn't look like an image file, so not changing any flash settings.")
-            v = re.search(rb"iot-ck-[0-9A-Za-z.\-]+", data)
+            v = re.search(rb"iot-?ck-[0-9A-Za-z.\-]+", data)
             if v and off == 0x10000 or (v and off == 0 and fw_ver == "-"):
                 fw_ver = v.group().decode()
             comp = zlib.compress(data, 9)

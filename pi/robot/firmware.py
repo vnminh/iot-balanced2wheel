@@ -11,7 +11,11 @@ Nạp qua cổng USB cắm vào Pi khi dây Pi còn nối UART0: thả GPIO14 (p
 
 Chạy trên laptop (không có ESP32 nối Pi): build + nạp thẳng qua cổng USB (COMx / /dev/ttyUSBx).
 
-Nạp qua WiFi (OTA, cổng "ota://<host>[:port]"): ESP32 #2 (mic) chạy HTTP OTA server (firmware-mic/src/ota.cpp).
+Khối điều khiển: 2 board ESP8266 NodeMCU (controller/board_a mic, controller/board_b joystick + TFT), nạp qua cổng
+USB của NodeMCU (esptool tự reset vào chế độ nạp), ảnh firmware.bin ghi ở 0x0 (bootloader nằm sẵn trong ảnh).
+
+Nạp qua WiFi (OTA, cổng "ota://<host>[:port]"), cho target có "ota_host": HTTP OTA server trên chip
+(vd firmware-mic/src/ota.cpp).
 Pi POST firmware.bin (ảnh app) tới http://<host>/update, ESP32 ghi vào phân vùng OTA còn lại rồi tự khởi động lại.
 Mật khẩu: OTA_PASS trong include/secrets.h của target (hoặc "ota_password" trong cấu hình).
 Lần nạp đầu (chip chưa có firmware hỗ trợ OTA) vẫn phải qua USB.
@@ -52,12 +56,15 @@ DEFAULT_TARGETS = [{
     "id": "esp32", "name": "ESP32 #1 · xe", "role": "Cân bằng PID 400 Hz · IMU + bước bánh + siêu âm sang Pi (UART)",
     "chip": "esp32", "project": "../../firmware", "pi_uart": True, "main_env": "main", "require": {},
     "app_offset": 0x10000, "bootloader_offset": 0x1000, "partitions_offset": 0x8000, "otadata_offset": 0xE000,
-}, {
-    "id": "esp32-mic", "name": "ESP32 #2 · mic", "role": "Thu âm INMP441 → WiFi WebSocket → Pi (Speech-control)",
-    "chip": "esp32", "project": "../../firmware-mic", "pi_uart": False, "main_env": "mic",
-    "require": {"include/secrets.h": ["include/secrets.h.example", '"TEN_WIFI"']},
-    "ota_host": "iotck-mic.local",   # DEVICE_NAME trong firmware-mic/include/config.h (mDNS), hoặc IP
-}]
+}] + [{
+    # khối điều khiển: ESP8266 NodeMCU cắm USB (laptop hoặc Pi). firmware.bin của ESP8266 chứa luôn bootloader, nạp ở 0x0
+    "id": tid, "name": name, "role": role, "chip": "esp8266", "project": f"../../controller/{tid}",
+    "pi_uart": False, "main_env": tid, "require": {"secrets.h": ["secrets.h.example", '"TEN_WIFI"']},
+    "app_offset": 0x0, "bootloader_offset": None, "partitions_offset": None, "otadata_offset": None,
+} for tid, name, role in (
+    ("board_a", "ESP8266 A · mic", "Khối điều khiển: mic INMP441 → WiFi WebSocket → Pi :8765 (Speech-control)"),
+    ("board_b", "ESP8266 B · joystick", "Khối điều khiển: joystick ADS1115 + TFT → WiFi WebSocket → robotd :8080"),
+)]
 
 
 def _resolve(base: Path, p: str) -> Path:
@@ -305,7 +312,7 @@ class Firmware:
             app = d / "firmware.bin"
             if not app.is_file():
                 raise FwError(f"Chưa build env '{name}'")
-            if not full:
+            if not full or t.get("bootloader_offset") is None:   # ESP8266: firmware.bin đã có bootloader
                 return [(t["app_offset"], app)]
             pairs = [(t["bootloader_offset"], d / "bootloader.bin"), (t["partitions_offset"], d / "partitions.bin")]
             for _, f in pairs:
@@ -517,8 +524,9 @@ class Firmware:
             if paused and not same and self.release_tx and shutil.which(self.release_tx.split()[0]):
                 self._line("Thả GPIO14 (TX của Pi) để cổng USB nạp được")
                 released = await self._exec(shlex.split(self.release_tx)) == 0
+            chip = t["chip"].upper()
             if manual:
-                self._line("ESP32 phải ở CHẾ ĐỘ NẠP: giữ nút BOOT, nhấn-thả EN, rồi thả BOOT")
+                self._line(f"{chip} phải ở CHẾ ĐỘ NẠP: giữ nút BOOT (FLASH), nhấn-thả EN (RST), rồi thả BOOT")
             esp, ver = self.esptool()
             m = re.search(r"esptool (\d+)\.", ver)
             # esptool 5.x đổi tên tham số sang gạch ngang (tên cũ vẫn chạy nhưng in cảnh báo)
@@ -528,10 +536,10 @@ class Firmware:
                          n(args[0])] + args[1:]
             ok = await self._exec(cmd) == 0
             if ok and manual and args[0] == "write_flash":   # args giữ tên cũ, cmd mới đổi
-                self._line("Nạp xong: NHẤN EN (RST) trên ESP32 để chạy firmware mới")
+                self._line(f"Nạp xong: NHẤN EN (RST) trên {chip} để chạy firmware mới")
             if not ok and not self._cancel:
-                self._line("Gợi ý: kiểm tra cổng, đưa ESP32 vào chế độ nạp (BOOT + EN)"
-                           + (", hoặc giảm baud xuống 115200" if baud > 115200 else ""))
+                self._line(f"Gợi ý: kiểm tra cổng (đúng board {chip}? cáp USB có dây dữ liệu?), đưa chip vào chế độ nạp "
+                           f"(BOOT + EN)" + (", hoặc giảm baud xuống 115200" if baud > 115200 else ""))
             return ok
         finally:
             if released:
@@ -659,8 +667,8 @@ class Firmware:
         pairs = self._flash_pairs(t, image, False, offset)
         (off, f), = pairs
         if off != t["app_offset"] or self._bin_kind(f, t)[0] != "app":
-            raise FwError("Nạp qua WiFi chỉ nhận ảnh app (firmware.bin, ghi ở 0x10000): ảnh gộp / bootloader phải "
-                          "nạp qua USB")
+            raise FwError(f"Nạp qua WiFi chỉ nhận ảnh app (firmware.bin, ghi ở 0x{t['app_offset']:x}): ảnh gộp / "
+                          "bootloader phải nạp qua USB")
         data = f.read_bytes()
         self._line(f"  {f.name}  ({len(data) / 1024:.0f} kB)  md5 {hashlib.md5(data).hexdigest()}")
         i = await self._ota_info(port)

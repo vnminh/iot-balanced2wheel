@@ -421,7 +421,7 @@
             <button class="link" id="fwDelImg" hidden>xoá file này</button>
           </div>
           <div class="hint" id="fwUpSt">Hoặc kéo thả file .bin vào khung này.</div>
-          <label id="fwOffWrap" hidden>Địa chỉ nạp (trống = tự nhận: app 0x10000, ảnh gộp 0x0)<input class="field num" id="fwOffset" placeholder="tự nhận"></label>
+          <label id="fwOffWrap" hidden><span id="fwOffLbl">Địa chỉ nạp</span><input class="field num" id="fwOffset" placeholder="tự nhận"></label>
           <label class="chk" id="fwFullWrap"><input type="checkbox" id="fwFull"><span>Nạp đầy đủ (bootloader + bảng phân vùng + app)<small>Chỉ cần với ESP32 mới hoặc khi đổi bảng phân vùng</small></span></label>
           <label>Cổng<span class="row" style="flex-wrap:nowrap"><select class="field" id="fwPort"></select><button class="btn" id="fwPortRf" title="Quét lại cổng">↻</button></span></label>
           <label id="fwBaudWrap">Tốc độ nạp (baud)<select class="field" id="fwBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
@@ -1223,7 +1223,9 @@
     $("fwEnvDesc").textContent = env.desc || "";
     const img = selImage(), up = img && img.id.startsWith("upload:");
     $("fwOffWrap").hidden = !up; $("fwDelImg").hidden = !up;
-    if (up) $("fwOffset").placeholder = img.offset !== null ? `tự nhận: 0x${img.offset.toString(16)}` : "không nhận ra, nhập vd 0x10000";
+    $("fwOffLbl").textContent = t.chip === "esp8266" ? "Địa chỉ nạp (trống = tự nhận: ESP8266 nạp ở 0x0)"
+      : "Địa chỉ nạp (trống = tự nhận: app 0x10000, ảnh gộp 0x0)";
+    if (up) $("fwOffset").placeholder = img.offset !== null ? `tự nhận: 0x${img.offset.toString(16)}` : `không nhận ra, nhập vd 0x${t.app_offset.toString(16)}`;
     const ota = isOta();
     if (ota) $("fwManual").checked = false;
     $("fwFullWrap").hidden = !(img && img.full) || ota;
@@ -1244,7 +1246,11 @@
       if (img && img.kind !== "app") W.push("Qua WiFi chỉ nạp được ảnh app (firmware.bin), không nạp ảnh gộp / bootloader.");
       if (t.ota && $("fwPort").value === t.ota) W.push(`Lần đầu (ESP32 chưa có firmware hỗ trợ OTA) phải nạp qua USB một lần.`);
     }
-    if (img && img.kind === "unknown") W.push("File .bin không có header ESP32 (0xE9): kiểm tra lại, nhập địa chỉ nạp.");
+    if (t.chip === "esp8266" && !ota) {
+      if (p && !p.usb) W.push(`${t.name} nạp qua cổng USB của NodeMCU (COMx / /dev/ttyUSBx), không phải cổng này.`);
+      else W.push("NodeMCU tự vào chế độ nạp qua USB, không cần bấm nút. Không thấy cổng: cắm lại cáp (cáp phải có dây dữ liệu), cài driver CH340 / CP2102, rồi bấm ↻.");
+    }
+    if (img && img.kind === "unknown") W.push("File .bin không có header ESP (0xE9): kiểm tra lại, nhập địa chỉ nạp.");
     $("fwWarn").innerHTML = W.map((w) => `<div>• ${esc(w)}</div>`).join("");
     renderButtons();
   }
@@ -1268,7 +1274,11 @@
   }
   function fwLink() {
     const I = FW.info, t = curT(); if (!I) return;
-    if (t && !t.pi_uart) { $("fwLink").textContent = `${t.name} không nối UART với Pi: nạp qua WiFi (${t.ota || "ota://…"}), hoặc qua cổng USB (cắm vào Pi hoặc laptop) cho lần đầu.`; return; }
+    if (t && !t.pi_uart) {
+      $("fwLink").textContent = t.ota ? `${t.name} không nối UART với Pi: nạp qua WiFi (${t.ota}), hoặc qua cổng USB (cắm vào Pi hoặc laptop) cho lần đầu.`
+        : `${t.name} không nối UART với Pi: cắm cáp USB của board vào máy đang chạy robotd (laptop hoặc Pi) rồi nạp qua cổng đó.`;
+      return;
+    }
     const r = (S && S.robot) || {};
     const info = (r.texts || []).slice().reverse().find((x) => /INFO:fw=/.test(x));
     const fwv = info ? info.match(/fw=(\S+)/)[1] : null;
@@ -1393,7 +1403,7 @@
       const r = await api("POST", `/api/fw/${FW.tid}/upload`, fd);
       await fwRefresh(); $("fwImage").value = r.id; renderFwForm();
       upStatus(r.kind === "unknown" ? "lg-wr" : "lg-ok", `✓ Đã tải lên ${f.name} (${kb(r.size)}) vào ${t ? t.name : ""}` +
-        (r.kind === "unknown" ? " · không có header ESP32 (0xE9): kiểm tra lại file" : ` · đã chọn trong ô File nạp`));
+        (r.kind === "unknown" ? " · không có header ESP (0xE9): kiểm tra lại file" : ` · đã chọn trong ô File nạp`));
     } catch (e) { upStatus("lg-er", "✗ Tải lên lỗi: " + e.message); }
   }
   $("fwFile").onchange = () => { const f = $("fwFile").files[0]; uploadBin(f).finally(() => { $("fwFile").value = ""; }); };

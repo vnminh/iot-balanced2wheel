@@ -61,11 +61,11 @@ Mở **http://localhost:8080/#firmware** và kiểm tra:
 
 | Thao tác | Kết quả đúng |
 |---|---|
-| Cột trái | 2 vi điều khiển: **ESP32 #1 · xe** và **ESP32 #2 · mic**; PlatformIO "có", esptool có phiên bản |
+| Cột trái | 3 vi điều khiển: **ESP32 #1 · xe**, **ESP8266 A · mic**, **ESP8266 B · joystick**; PlatformIO "có", esptool có phiên bản |
 | Bấm `include/config.h` → **Sửa** → đổi 1 dòng → **Lưu** (Ctrl+S) | Báo "Đã lưu", bản cũ nằm trong `firmware\.pio\backup\` |
 | Chuyển sang tab Bản đồ khi đang sửa dở | Quay lại vẫn còn nội dung đang sửa; tải lại trang thì trình duyệt hỏi trước khi bỏ |
 | Ở tab Firmware, bấm W/A/S/D | Không lái xe (phím chỉ dùng cho ô soạn thảo) |
-| Chọn **ESP32 #2 · mic** → **Build** | Báo đã tạo `include/secrets.h` từ file mẫu và mở sẵn file. Build lại khi chưa điền thì báo "Chưa điền" |
+| Chọn **ESP8266 B · joystick** → **Build** (khi chưa có `controller/board_b/secrets.h`) | Báo đã tạo `secrets.h` từ file mẫu và mở sẵn file. Build lại khi chưa điền thì báo "Chưa điền" |
 | Cổng → **Nhập cổng khác…** → `COM99` (cổng không tồn tại) → chọn file nạp → **Nạp** | Nhật ký hiện dòng đỏ `Could not open COM99...`, tác vụ kết thúc ở trạng thái **lỗi**. Không dùng COM3/COM4: trên máy này đó là cổng Bluetooth, esptool có thể treo lâu |
 
 Nhớ hoàn tác thay đổi thử trong `config.h` (`git checkout firmware/include/config.h`).
@@ -95,7 +95,7 @@ Trước khi chạy, tắt mọi robotd đang chạy (file sẽ báo nếu cổn
 | Cửa sổ (xem tên trên thanh tiêu đề) | Là gì | Bạn làm gì ở đó |
 |---|---|---|
 | **1. ESP32 #1 GIA (xe)** | ESP32 giả của xe. Nút BOOT và EN của nó là **phím gõ** | Gõ `b` + Enter = bấm BOOT + EN. Gõ `r` + Enter = bấm EN |
-| **2. ESP32 #2 GIA (mic)** | ESP32 giả của mic, tự reset như cổng USB | Không cần làm gì, chỉ xem log |
+| **2. ESP8266 GIA (board A / B, cong USB)** | Board ESP8266 giả của khối điều khiển, tự reset như cổng USB của NodeMCU | Không cần làm gì, chỉ xem log |
 | **3. robotd (nap ao)** | Server web, dùng esptool giả | Không cần làm gì. Muốn tắt thì Ctrl+C |
 | **Trình duyệt** | Web ở `http://localhost:8080/#firmware` | Bấm nút ở đây |
 
@@ -132,9 +132,9 @@ Mở **3 cửa sổ cmd**, cửa sổ nào cũng `cd` vào thư mục `pi` và c
 python tools\fake_esp32.py --mode uart --port 7000
 ```
 
-**Cửa sổ 2: ESP32 #2 giả** (giống cổng USB: tự reset)
+**Cửa sổ 2: ESP8266 giả** (giống cổng USB của NodeMCU: tự reset)
 ```bat
-python tools\fake_esp32.py --mode usb --port 7001 --fw iot-ck-mic-1.0
+python tools\fake_esp32.py --mode usb --port 7001 --fw iotck-esp8266-1.0
 ```
 
 **Cửa sổ 3: robotd** nối vào ESP32 giả và dùng esptool giả
@@ -160,8 +160,8 @@ Lệnh tạo 3 file trong `pi\tools\fake_bins\`:
 | File | Dùng để |
 |---|---|
 | `xe_iot-ck-9.9.bin` (300 kB) | Nạp vào ESP32 #1 giả: sau khi nạp, web phải báo `fw=iot-ck-9.9` |
-| `mic_iot-ck-mic-9.9.bin` (250 kB) | Nạp vào ESP32 #2 giả (kịch bản G) |
-| `hong_khong_header.bin` (64 kB) | File hỏng: web phải cảnh báo "không có header ESP32 (0xE9)" và bắt nhập địa chỉ nạp |
+| `board_a_iotck-mic-esp8266-9.9.bin`, `board_b_iotck-ctrl-esp8266-9.9.bin` | Ảnh ESP8266 giả (nạp ở 0x0) cho board A / B giả (kịch bản G). Tạo ảnh khác: `--esp8266 --fw ... -o ...` |
+| `hong_khong_header.bin` (64 kB) | File hỏng: web phải cảnh báo "không có header ESP (0xE9)" và bắt nhập địa chỉ nạp |
 
 Tạo file với phiên bản khác: `python tools\make_fake_bin.py --fw iot-ck-3.0 -o tools\fake_bins\xe-3.0.bin`.
 File giả có đúng cấu trúc ảnh ESP32 (esptool `image-info` báo hợp lệ) nhưng **không có code**:
@@ -178,8 +178,7 @@ Web từ chối file trên 16 MB: firmware thật chỉ khoảng 0,3–1,5 MB (f
 | D | **Đổi phiên bản**: sửa `#define FW_VERSION "iot-ck-2.3"` trong `config.h` → **Lưu** → cửa sổ 1 gõ `b` → **Build & nạp** → gõ `r` khi được nhắc | Dòng cuối có `fw=iot-ck-2.3`; ô Kết nối hiện `firmware iot-ck-2.3`. Thử xong trả lại giá trị cũ |
 | E | **Huỷ giữa chừng**: gõ `b` → **Nạp** → bấm **Huỷ** khi đang `Writing at` | Tác vụ **đã huỷ**, `Đã mở lại UART`. Chip giả vẫn ở chế độ nạp (không có IMU) cho tới khi gõ `r`. Trên chip thật cũng vậy: nạp lại là được |
 | F | **Đứt giữa chừng**: tắt robotd (Ctrl+C), chạy lại kèm `set MOCK_FAIL=write`, gõ `b` → **Nạp** | Dừng ở khoảng 40 % với `Packet content transfer stopped`, tác vụ **lỗi**, UART được mở lại. Thử xong `set MOCK_FAIL=` rồi chạy lại robotd. `MOCK_FAIL=hash` giả lập lỗi checksum |
-| G | **Nạp mic qua USB**: chọn **ESP32 #2 · mic** → Cổng → **Nhập cổng khác…** → `socket://127.0.0.1:7001` → bỏ tích *nạp bằng tay* → **Nạp** (build `mic` trước, hoặc tải file .bin lên) | Cửa sổ 2: `tự reset vào chế độ nạp` → `Ghi flash` → `tự reset, chạy firmware mới`. Web: **không** có dòng `Tạm đóng UART` (mic không dùng UART của xe), IMU của xe vẫn chạy suốt |
-| H | **Nạp mic qua WiFi (OTA)**: chọn **ESP32 #2 · mic** → Cổng tự chọn `ota://127.0.0.1:7081 · WiFi OTA` (sim_start.bat đặt `IOTCK_OTA_HOST`) → chọn `mic_iot-ck-mic-9.9.bin` → **Nạp**. Thử thêm **Hỏi qua WiFi** | Web: `Gửi qua WiFi... (100 %)` → `ESP32 đã ghi xong` → `firmware iot-ck-mic-1.0 → iot-ck-mic-9.9`. Ô baud / *nạp bằng tay* bị ẩn. Cửa sổ 2: `OTA: nhận ... byte qua WiFi`. Mật khẩu: chạy ESP32 giả với `--ota-pass abc`, web báo `từ chối (401)` nếu `OTA_PASS` trong `firmware-mic/include/secrets.h` khác |
+| G | **Nạp khối điều khiển qua USB**: chọn **ESP8266 B · joystick** (hoặc A · mic) → Cổng → **Nhập cổng khác…** → `socket://127.0.0.1:7001` → bỏ tích *nạp bằng tay* → **Build & nạp** (hoặc tải `board_b_iotck-ctrl-esp8266-9.9.bin` lên rồi **Nạp**) | Nhật ký: `--chip esp8266 ... write_flash -z 0x0 ...`, `Chip is ESP8266EX`, `Hash of data verified`. Cửa sổ 2: `Ghi flash 0x00000` → `tự reset, chạy firmware mới`. Web: **không** có dòng `Tạm đóng UART`, IMU của xe vẫn chạy suốt |
 | H | **Env test**: ESP32 #1 chọn env `test_mpu` | Hiện cảnh báo "Env test dùng chung UART0 với Pi..." |
 | I | **Hai trình duyệt**: mở thêm một tab web khi đang nạp | Tab mới thấy ngay tác vụ đang chạy, chấm vàng trên tab "Firmware" và log chạy song song |
 | J | **Đọc chip**: gõ `b` → **Đọc chip** | `Chip is ESP32-D0WD-V3`, `Detected flash size: 4MB`, UART mở lại. Gõ `r` để chạy lại firmware |
@@ -205,7 +204,7 @@ Lần đầu nạp thật nên dùng cách dự phòng `scripts/flash_esp32.sh` 
 
 | File | Vai trò |
 |---|---|
-| `pi/tools/sim_start.bat` | Bấm đúp: tạo file .bin giả, mở 3 cửa sổ (ESP32 #1 giả, ESP32 #2 giả, robotd nạp ảo) và trình duyệt |
+| `pi/tools/sim_start.bat` | Bấm đúp: tạo file .bin giả, mở 3 cửa sổ (ESP32 #1 giả, ESP8266 giả, robotd nạp ảo) và trình duyệt |
 | `pi/tools/fake_esp32.py` | ESP32 giả: `--mode uart\|usb`, `--port`, `--fw`. Phím: `b` BOOT+EN, `r` EN, `s` xem trạng thái, `q` thoát |
 | `pi/tools/make_fake_bin.py` | Tạo file .bin giả hợp lệ (`--fw`, `--size`, `-o`); mặc định tạo 3 file trong `pi/tools/fake_bins/` (đã gitignore) |
 | `pi/tools/mock_esptool.py` | esptool giả: nhận `write_flash` và `flash_id` (cả tên kiểu esptool 4 lẫn 5). Biến `MOCK_FAIL=write\|hash` |
