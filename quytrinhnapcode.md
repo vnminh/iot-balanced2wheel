@@ -88,7 +88,11 @@ Mở **http://localhost:8080/#firmware**. Có Pi thì cắm USB của board vào
    - Không cần bấm nút trên board: NodeMCU tự reset vào chế độ nạp. Ô *nạp bằng tay* để trống.
    - Nhật ký: `--chip esp8266 ... write_flash -z 0x0 firmware.bin` → `Writing at ... (100 %)` → `Hash of data verified` → `Hard resetting`.
 4. Kiểm tra: board A chớp LED nhanh (chưa có WiFi) → chậm (có WiFi, chưa nối Pi) → sáng liên tục (đang gửi âm thanh).
-   Board B hiện trạng thái trên màn TFT. Xem log: `pio device monitor -d controller/board_b` (115200 baud).
+   Board B hiện trạng thái trên màn TFT.
+5. Xem `Serial.print` của board ngay trên web: tích sẵn **Mở Serial sau khi nạp** (mặc định), nạp xong khung
+   **Nhật ký** tự mở cổng, reset board và hiện log khởi động (vd `BOARD_B start`). Hoặc bấm **Serial** ở góc khung
+   Nhật ký (baud chọn bên cạnh, mặc định 115200). **Reset board** = bấm nút RST, **Dừng** = đóng cổng.
+   Bấm Build / Nạp khi Serial đang mở thì web tự đóng cổng trước. Ô mã nguồn có số dòng, Ctrl+G để tới dòng.
 
 **Lỗi thường gặp:**
 - `Failed to connect to ESP8266`: sai cổng (đang chọn cổng Bluetooth COM3 / COM4?), cáp chỉ có dây nguồn, hoặc

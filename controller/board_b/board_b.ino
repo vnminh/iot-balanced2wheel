@@ -325,7 +325,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("BOARD_B start");
+  Serial.println("BOARD_B start - nap qua web OK");
   pinMode(PIN_SW, INPUT_PULLUP);
 
   tft.initR(INITR_BLACKTAB);
