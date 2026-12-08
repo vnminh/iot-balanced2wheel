@@ -106,9 +106,13 @@ void otaBegin(const char *device, const char *fw, void (*onStart)(), void (*onFa
 
 void otaPoll() {
   const bool conn = WiFi.status() == WL_CONNECTED;
-  if (conn && !wasConnected)
-    Serial.printf("WiFi OK, IP %s. Nap qua WiFi: ota://%s.local hoac ota://%s%s\n", WiFi.localIP().toString().c_str(),
-                  devName, WiFi.localIP().toString().c_str(), strlen(OTA_PASS) ? " (co mat khau OTA)" : "");
+  if (conn && !wasConnected) {
+    Serial.printf("WiFi OK: \"%s\" (BSSID %s, kenh %d, RSSI %d), IP %s, gateway %s\n", WiFi.SSID().c_str(),
+                  WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI(), WiFi.localIP().toString().c_str(),
+                  WiFi.gatewayIP().toString().c_str());
+    Serial.printf("Nap qua WiFi: ota://%s.local hoac ota://%s%s\n", devName, WiFi.localIP().toString().c_str(),
+                  strlen(OTA_PASS) ? " (co mat khau OTA)" : "");
+  }
   wasConnected = conn;
   server.handleClient();
   MDNS.update();

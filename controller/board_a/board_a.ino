@@ -95,6 +95,11 @@ static void sendStat() {
 void setup() {
   Serial.begin(115200);
   pinMode(LED_BUILTIN, OUTPUT);
+  // ESP8266 tự lưu WiFi vào flash và tự vào lại WiFi cũ ngay khi khởi động (trước cả WiFi.begin() bên dưới);
+  // đang nối rồi thì WiFi.begin() với WiFi mới KHÔNG chuyển mạng. Chỉ dùng WiFi trong secrets.h:
+  WiFi.persistent(false);
+  WiFi.setAutoConnect(false);
+  WiFi.disconnect();
   led(false);
   delay(200);
   Serial.printf("\n%s: INMP441 I2S %d Hz -> %d Hz, khung %d ms -> ws://%s:%d%s\n", FW_VERSION, CAPTURE_RATE, OUT_RATE, FRAME_MS,

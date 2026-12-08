@@ -337,6 +337,11 @@ static void otaFailed() { setMsg("Nap loi: chay ban cu", 5000); }
 void setup() {
   Serial.begin(115200);
   delay(200);
+  // ESP8266 tự lưu WiFi vào flash và tự vào lại WiFi cũ ngay khi khởi động (trước cả WiFi.begin() bên dưới);
+  // đang nối rồi thì WiFi.begin() với WiFi mới KHÔNG chuyển mạng. Chỉ dùng WiFi trong secrets.h:
+  WiFi.persistent(false);
+  WiFi.setAutoConnect(false);
+  WiFi.disconnect();
   Serial.println();
   Serial.printf("BOARD_B start %s\n", FW_VERSION);
   pinMode(PIN_SW, INPUT_PULLUP);
