@@ -1169,7 +1169,7 @@
         case "reply": onReply(m); break;
         case "maps": mapsList = m.items; if (drawerMode === "maps") renderDrawer(true); break;
         case "obstacles": obst = m; needDraw = true; break;
-        case "fw_log": case "fw_job": case "fw_images": fwMsg(m); break;
+        case "fw_log": case "fw_ser": case "fw_job": case "fw_images": fwMsg(m); break;
       }
     };
   }
