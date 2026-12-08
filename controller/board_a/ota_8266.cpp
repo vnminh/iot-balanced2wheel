@@ -105,6 +105,25 @@ void otaBegin(const char *device, const char *fw, void (*onStart)(), void (*onFa
 }
 
 void otaPoll() {
+  // trạng thái WiFi chi tiết (để biết vì sao chưa có IP): in mỗi khi đổi
+  static int lastSt = -1;
+  static uint32_t stSince = 0;
+  const int st = wifi_station_get_connect_status();
+  if (st != lastSt) {
+    static const char *const names[] = {"chua bat dau", "dang ket noi / dang xin IP (DHCP)", "SAI MAT KHAU WiFi",
+                                        "KHONG THAY WiFi (sai ten? WiFi 5 GHz?)", "ket noi that bai", "da co IP"};
+    Serial.printf("WiFi: %s\n", st >= 0 && st <= 5 ? names[st] : "?");
+    lastSt = st;
+    stSince = millis();
+  } else if (st == STATION_CONNECTING && millis() - stSince > 6000) {
+    stSince = millis();
+    // RSSI 31 = chưa vào điểm phát; số âm = đã vào, đang chờ DHCP trả IP
+    const int rssi = WiFi.RSSI();
+    if (rssi < 0)
+      Serial.printf("WiFi: da vao diem phat (RSSI %d) nhung chua duoc cap IP: DHCP cua WiFi / hotspot khong tra loi\n", rssi);
+    else
+      Serial.println("WiFi: chua vao duoc diem phat");
+  }
   const bool conn = WiFi.status() == WL_CONNECTED;
   if (conn && !wasConnected) {
     Serial.printf("WiFi OK: \"%s\" (BSSID %s, kenh %d, RSSI %d), IP %s, gateway %s\n", WiFi.SSID().c_str(),
