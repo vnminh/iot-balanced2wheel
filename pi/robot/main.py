@@ -729,6 +729,9 @@ def main() -> int:
     ap.add_argument("--no-camera", action="store_true")
     ap.add_argument("--no-slam", action="store_true")
     ap.add_argument("--no-serial", action="store_true", help="không mở UART (máy không có ESP32)")
+    ap.add_argument("--port", help="cổng UART tới ESP32 thay cho robot.yaml, vd socket://127.0.0.1:7000 "
+                                   "(ESP32 giả tools/fake_esp32.py, testfirmware.md)")
+    ap.add_argument("--web-port", type=int, help="cổng web thay cho robot.yaml (mặc định 8080)")
     ap.add_argument("--no-voice", action="store_true", help="tắt nhận lệnh giọng nói (/ws/voice)")
     ap.add_argument("--replay", help="phát lại file .slamlog thay cho ESP32 + camera (thử web trên laptop)")
     ap.add_argument("--replay-speed", type=float, default=1.0)
@@ -744,6 +747,10 @@ def main() -> int:
     if args.replay:
         cfg["camera"]["enable"] = False
         args.no_serial = True
+    if args.port:
+        cfg["serial"]["port"] = args.port
+    if args.web_port:
+        cfg["web"]["port"] = args.web_port
     if args.no_serial:
         cfg["serial"]["port"] = ""
 
@@ -762,6 +769,16 @@ def main() -> int:
         web.run_app(app, host=cfg["web"]["host"], port=cfg["web"]["port"], print=lambda s: print(s), handle_signals=False)
     except KeyboardInterrupt:
         pass
+    except OSError as e:
+        if e.errno not in (98, 10048):   # 98 Linux / 10048 Windows: cổng đã có tiến trình khác giữ
+            raise
+        port = cfg["web"]["port"]
+        print(f"\n!! Cổng web {port} đang bị chương trình khác giữ (thường là robotd bật từ trước chưa tắt).\n"
+              f"   Tắt robotd cũ (Ctrl+C ở cửa sổ đó), hoặc tìm tiến trình:\n"
+              f"     Windows: netstat -ano | findstr :{port}   rồi   taskkill /PID <số PID> /F\n"
+              f"     Linux:   ss -ltnp | grep :{port}        (trên Pi: systemctl --user stop robotd)\n"
+              f"   Hoặc chạy ở cổng khác: thêm --web-port 8081")
+        return 1
     finally:
         robot.shutdown()
     return 0

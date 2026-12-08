@@ -10,22 +10,32 @@ không cần laptop. Pi không nối chân EN / IO0 nên người dùng tự đ�
 Nạp qua cổng USB cắm vào Pi khi dây Pi còn nối UART0: thả GPIO14 (pinctrl) như scripts/flash_esp32.sh.
 
 Chạy trên laptop (không có ESP32 nối Pi): build + nạp thẳng qua cổng USB (COMx / /dev/ttyUSBx).
+
+Nạp qua WiFi (OTA, cổng "ota://<host>[:port]"): ESP32 #2 (mic) chạy HTTP OTA server (firmware-mic/src/ota.cpp).
+Pi POST firmware.bin (ảnh app) tới http://<host>/update, ESP32 ghi vào phân vùng OTA còn lại rồi tự khởi động lại.
+Mật khẩu: OTA_PASS trong include/secrets.h của target (hoặc "ota_password" trong cấu hình).
+Lần nạp đầu (chip chưa có firmware hỗ trợ OTA) vẫn phải qua USB.
 """
 from __future__ import annotations
 
 import asyncio
 import configparser
 import glob
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import sys
 import time
+import uuid
 from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -34,6 +44,7 @@ SRC_EXT = {".h", ".hpp", ".c", ".cpp", ".ino", ".ini", ".txt", ".md", ".csv", ".
 MAX_SRC = 512 * 1024
 MAX_BIN = 16 * 1024 * 1024
 SAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]+")
+OTA = "ota://"
 
 # pi_uart: vi điều khiển nối UART với robotd (tạm đóng UART / thả GPIO14 khi nạp, kiểm tra IMU sau khi nạp)
 # main_env: env chạy thật; env khác là firmware test.  require: file cần có trước khi build -> (file mẫu, chuỗi chưa điền)
@@ -45,11 +56,23 @@ DEFAULT_TARGETS = [{
     "id": "esp32-mic", "name": "ESP32 #2 · mic", "role": "Thu âm INMP441 → WiFi WebSocket → Pi (Speech-control)",
     "chip": "esp32", "project": "../../firmware-mic", "pi_uart": False, "main_env": "mic",
     "require": {"include/secrets.h": ["include/secrets.h.example", '"TEN_WIFI"']},
+    "ota_host": "iotck-mic.local",   # DEVICE_NAME trong firmware-mic/include/config.h (mDNS), hoặc IP
 }]
 
 
 def _resolve(base: Path, p: str) -> Path:
     return Path(p) if os.path.isabs(p) else (base / p).resolve()
+
+
+def is_ota(port: str) -> bool:
+    return port.startswith(OTA)
+
+
+def _ota_addr(port: str) -> tuple[str, int]:
+    u = urlsplit("http://" + port[len(OTA):].strip().strip("/"))
+    if not u.hostname:
+        raise FwError(f"Cổng OTA sai: {port} (vd ota://iotck-mic.local hoặc ota://192.168.1.60)")
+    return u.hostname, u.port or 80
 
 
 def _real(p: str) -> str:
@@ -71,7 +94,14 @@ class Firmware:
         for t in fc.get("targets") or DEFAULT_TARGETS:
             t = {**DEFAULT_TARGETS[0], **t}
             t["dir"] = _resolve(cfg_dir, t["project"])
+            t.setdefault("ota_host", None)
             self.targets[t["id"]] = t
+        # vd IOTCK_OTA_HOST=127.0.0.1:7081 cho ESP32 #2 giả (tools/fake_esp32.py --ota, testfirmware.md)
+        sim = os.environ.get("IOTCK_OTA_HOST")
+        if sim:
+            for t in self.targets.values():
+                if t["ota_host"]:
+                    t["ota_host"] = sim
         self.flash_baud = int(fc.get("flash_baud", 460800))
         self.share_uart0 = bool(fc.get("share_uart0", True))      # dây Pi đang nối UART0 (LINK_UART 0)
         self.release_tx = fc.get("release_tx", "pinctrl set 14 ip pn")
@@ -98,6 +128,9 @@ class Firmware:
 
     @staticmethod
     def esptool() -> tuple[Optional[list], str]:
+        mock = os.environ.get("IOTCK_ESPTOOL")   # vd tools/mock_esptool.py: nạp giả lập (testfirmware.md)
+        if mock:
+            return [sys.executable, str(Path(mock).resolve())], f"MÔ PHỎNG ({Path(mock).name})"
         if importlib.util.find_spec("esptool"):
             try:
                 from importlib.metadata import version
@@ -125,7 +158,7 @@ class Firmware:
                             "usb": bool(p.vid), "link": r == link_real})
         except Exception:
             pass
-        if link_port and os.path.exists(link_port):
+        if link_port and (os.path.exists(link_port) or "://" in link_port):   # socket://: ESP32 giả
             for o in out:   # /dev/serial0 thay cho ttyAMA0: tên quen thuộc hơn
                 if o["link"]:
                     o["device"] = link_port
@@ -133,7 +166,7 @@ class Firmware:
                 out.append({"device": link_port, "desc": "", "usb": False, "link": True})
         for o in out:
             if o["link"]:
-                o["desc"] = "UART Pi ↔ ESP32 RX0/TX0 (robotd)"
+                o["desc"] = "ESP32 giả, UART của robotd" if "://" in o["device"] else "UART Pi ↔ ESP32 RX0/TX0 (robotd)"
         out.sort(key=lambda o: (not o["usb"], o["device"]))
         return out
 
@@ -311,7 +344,7 @@ class Firmware:
             targets.append({"id": t["id"], "name": t["name"], "role": t.get("role", ""), "chip": t["chip"],
                             "dir": str(t["dir"]), "exists": t["dir"].is_dir(), "envs": envs, "default_env": default,
                             "images": self.images(t), "app_offset": t["app_offset"], "pi_uart": t["pi_uart"],
-                            "main_env": t["main_env"],
+                            "main_env": t["main_env"], "ota": OTA + t["ota_host"] if t["ota_host"] else None,
                             "missing": [r for r in (t.get("require") or {}) if not (t["dir"] / r).is_file()]})
         return {"targets": targets, "ports": self.ports(), "flash_baud": self.flash_baud,
                 "tools": {"pio": self.pio_path(), "esptool": esp_ver if esp else None},
@@ -436,6 +469,12 @@ class Firmware:
     def _check_flash(self, a: dict) -> None:
         if not a.get("port"):
             raise FwError("Chưa chọn cổng nạp")
+        if is_ota(a["port"]):
+            _ota_addr(a["port"])
+            if a.get("full"):
+                raise FwError("Nạp qua WiFi chỉ ghi phần app, không ghi được bootloader / bảng phân vùng: bỏ tích "
+                              "'Nạp đầy đủ' hoặc nạp qua USB")
+            return
         if not self.esptool()[0]:
             raise FwError("Chưa cài esptool: pip install esptool")
 
@@ -448,11 +487,15 @@ class Firmware:
 
     def start_chip(self, t: dict, port: str, baud: int, manual: bool) -> dict:
         self._check_flash({"port": port})
+        if is_ota(port):
+            return self._start("chip", f"Hỏi {t['name']} qua WiFi", self._ota_probe(t, port))
         return self._start("chip", f"Đọc chip qua {port}",
                            self._with_port(t, port, baud, manual, ["flash_id"], verify=False))
 
     async def _flash(self, t: dict, image: str, port: str, baud: int, manual: bool, full: bool,
                      offset: Optional[int]) -> bool:
+        if is_ota(port):
+            return await self._flash_ota(t, image, port, offset)
         pairs = self._flash_pairs(t, image, full, offset)
         for off, f in pairs:
             self._line(f"  0x{off:05x}  {f.name}  ({f.stat().st_size / 1024:.0f} kB)")
@@ -465,7 +508,7 @@ class Firmware:
         rob, loop = self.robot, asyncio.get_running_loop()
         link_port = rob.cfg["serial"].get("port") or ""
         same = bool(link_port) and _real(port) == _real(link_port)
-        paused = released = False
+        paused = released = ok = False
         try:
             # ESP32 khác (mic) cắm USB vào Pi: không đụng tới UART của xe
             if rob.link and (same or (self.share_uart0 and t["pi_uart"])):
@@ -476,14 +519,19 @@ class Firmware:
                 released = await self._exec(shlex.split(self.release_tx)) == 0
             if manual:
                 self._line("ESP32 phải ở CHẾ ĐỘ NẠP: giữ nút BOOT, nhấn-thả EN, rồi thả BOOT")
-            esp, _ = self.esptool()
+            esp, ver = self.esptool()
+            m = re.search(r"esptool (\d+)\.", ver)
+            # esptool 5.x đổi tên tham số sang gạch ngang (tên cũ vẫn chạy nhưng in cảnh báo)
+            n = (lambda s: s.replace("_", "-")) if m and int(m.group(1)) >= 5 else (lambda s: s)
             cmd = esp + ["--chip", t["chip"], "--port", port, "--baud", str(baud),
-                         "--before", "no_reset" if manual else "default_reset", "--after", "hard_reset"] + args
+                         "--before", n("no_reset" if manual else "default_reset"), "--after", n("hard_reset"),
+                         n(args[0])] + args[1:]
             ok = await self._exec(cmd) == 0
-            if ok and manual and args[0] == "write_flash":
+            if ok and manual and args[0] == "write_flash":   # args giữ tên cũ, cmd mới đổi
                 self._line("Nạp xong: NHẤN EN (RST) trên ESP32 để chạy firmware mới")
             if not ok and not self._cancel:
-                self._line("Gợi ý: kiểm tra cổng, đưa ESP32 vào chế độ nạp (BOOT + EN), hoặc giảm baud xuống 115200")
+                self._line("Gợi ý: kiểm tra cổng, đưa ESP32 vào chế độ nạp (BOOT + EN)"
+                           + (", hoặc giảm baud xuống 115200" if baud > 115200 else ""))
             return ok
         finally:
             if released:
@@ -494,7 +542,7 @@ class Firmware:
                 await asyncio.sleep(0.5)
                 if await loop.run_in_executor(None, rob.resume_link):
                     self._line("Đã mở lại UART robotd ↔ ESP32")
-                    if verify and not self._cancel:
+                    if verify and ok and not self._cancel:
                         await self._verify()
                 else:
                     self._line(f"✗ Không mở lại được UART: {rob.link_error}")
@@ -520,6 +568,132 @@ class Firmware:
                            + (f" · {info.split('INFO:', 1)[1]}" if info else ""))
                 return
         self._line("! Chưa thấy IMU từ ESP32: nhấn EN trên ESP32, kiểm tra dây UART / nguồn MPU-6050")
+
+
+    # ------------------------------------------------------- nạp qua WiFi
+    def _ota_token(self, t: dict) -> str:
+        if t.get("ota_password") is not None:
+            return str(t["ota_password"])
+        sec = t["dir"] / "include" / "secrets.h"
+        if sec.is_file():
+            m = re.search(r'^\s*#define\s+OTA_PASS\s+"([^"]*)"', sec.read_text(encoding="utf-8", errors="replace"), re.M)
+            if m:
+                return m.group(1)
+        return ""
+
+    async def _http(self, port: str, method: str, path: str, headers: Optional[dict] = None,
+                    body: Optional[list] = None, timeout: float = 8) -> tuple[int, str]:
+        """HTTP/1.1 tối giản (asyncio streams) để báo tiến trình khi gửi. body: các khối bytes."""
+        host, p = _ota_addr(port)
+        loop = asyncio.get_running_loop()
+        try:
+            await asyncio.wait_for(loop.getaddrinfo(host, p, type=socket.SOCK_STREAM), 8)
+        except (OSError, asyncio.TimeoutError):
+            raise FwError(f"Không tìm thấy {host} trong mạng: ESP32 chưa bật / chưa nối WiFi, hoặc Pi không phân giải "
+                          f"được mDNS. Thử nhập IP: Cổng → Nhập cổng khác… → ota://192.168.x.x "
+                          f"(IP có trong log Speech-control: journalctl --user -u voice)")
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(host, p), 6)
+        except (OSError, asyncio.TimeoutError) as e:
+            raise FwError(f"Không kết nối được {host}:{p} ({e.__class__.__name__}). Nếu ESP32 đang chạy firmware chưa có "
+                          f"OTA (lần đầu) thì phải nạp qua USB một lần")
+        try:
+            total = sum(len(b) for b in body) if body is not None else 0
+            h = {"Host": host, "Connection": "close", **(headers or {})}
+            if body is not None:
+                h["Content-Length"] = str(total)
+            writer.write((f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items())
+                          + "\r\n").encode())
+            if body is not None:
+                sent, last_pct, t0 = 0, -1, time.monotonic()
+                for part in body:
+                    for i in range(0, len(part), 4096):
+                        if self._cancel:
+                            raise FwError("Đã huỷ: ESP32 bỏ phần đã nhận và giữ firmware cũ")
+                        chunk = part[i:i + 4096]
+                        writer.write(chunk)
+                        await asyncio.wait_for(writer.drain(), 20)
+                        sent += len(chunk)
+                        pct = sent * 100 // total
+                        if pct != last_pct:
+                            last_pct = pct
+                            kbps = sent / 1024 / max(time.monotonic() - t0, 1e-3)
+                            self._line(f"Gửi qua WiFi... {sent // 1024}/{total // 1024} kB ({pct} %) · {kbps:.0f} kB/s",
+                                       cr=True)
+                self._line("Đã gửi hết, ESP32 đang kiểm tra và ghi phân vùng khởi động...")
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout)
+            lines = head.decode("latin-1").split("\r\n")
+            status = int(lines[0].split()[1])
+            n = next((int(x.split(":", 1)[1]) for x in lines[1:] if x.lower().startswith("content-length:")), None)
+            data = await asyncio.wait_for(reader.readexactly(n) if n is not None else reader.read(), timeout)
+            return status, data.decode("utf-8", "replace").strip()
+        except asyncio.IncompleteReadError as e:
+            return 0, e.partial.decode("utf-8", "replace")
+        except (OSError, asyncio.TimeoutError, ValueError, IndexError, asyncio.LimitOverrunError) as e:
+            raise FwError(f"Mất kết nối với ESP32 ({e.__class__.__name__}: {e})")
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    async def _ota_info(self, port: str) -> dict:
+        status, text = await self._http(port, "GET", "/")
+        if status != 200:
+            raise FwError(f"ESP32 trả lời {status}: {text[:200]} (không phải firmware có OTA?)")
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise FwError(f"{port} không phải ESP32 có OTA (trả lời: {text[:120]})")
+
+    async def _ota_probe(self, t: dict, port: str) -> bool:
+        self._line(f"Hỏi {port} ({':'.join(map(str, _ota_addr(port)))}) qua WiFi")
+        i = await self._ota_info(port)
+        self._line(f"✓ {i.get('device', '?')} · firmware {i.get('fw', '?')} · chạy {i.get('uptime_s', 0)} s · "
+                   f"RSSI {i.get('rssi', '?')} dBm · app {i.get('sketch', 0) // 1024} kB, phân vùng OTA còn "
+                   f"{i.get('free_sketch', 0) // 1024} kB · {'có' if i.get('auth') else 'không'} mật khẩu OTA")
+        return True
+
+    async def _flash_ota(self, t: dict, image: str, port: str, offset: Optional[int]) -> bool:
+        pairs = self._flash_pairs(t, image, False, offset)
+        (off, f), = pairs
+        if off != t["app_offset"] or self._bin_kind(f, t)[0] != "app":
+            raise FwError("Nạp qua WiFi chỉ nhận ảnh app (firmware.bin, ghi ở 0x10000): ảnh gộp / bootloader phải "
+                          "nạp qua USB")
+        data = f.read_bytes()
+        self._line(f"  {f.name}  ({len(data) / 1024:.0f} kB)  md5 {hashlib.md5(data).hexdigest()}")
+        i = await self._ota_info(port)
+        old = i.get("fw", "?")
+        self._line(f"ESP32 {i.get('device', '?')} đang chạy {old}, phân vùng OTA còn {i.get('free_sketch', 0) // 1024} kB")
+        if i.get("free_sketch") and len(data) > i["free_sketch"]:
+            raise FwError(f"File {len(data) // 1024} kB lớn hơn phân vùng OTA ({i['free_sketch'] // 1024} kB)")
+        token = self._ota_token(t)
+        if i.get("auth") and not token:
+            raise FwError("ESP32 yêu cầu mật khẩu OTA nhưng include/secrets.h trên Pi chưa có OTA_PASS: thêm "
+                          "#define OTA_PASS \"...\" (giống lúc build firmware đang chạy)")
+        b = uuid.uuid4().hex
+        pre = (f"--{b}\r\nContent-Disposition: form-data; name=\"firmware\"; filename=\"{f.name}\"\r\n"
+               f"Content-Type: application/octet-stream\r\n\r\n").encode()
+        post = f"\r\n--{b}--\r\n".encode()
+        status, text = await self._http(port, "POST", "/update", body=[pre, data, post], timeout=60, headers={
+            "Content-Type": f"multipart/form-data; boundary={b}", "X-OTA-Token": token,
+            "X-OTA-MD5": hashlib.md5(data).hexdigest()})
+        if status != 200:
+            raise FwError(f"ESP32 từ chối ({status}): {text[:200] or 'không trả lời'}")
+        self._line("✓ ESP32 đã ghi xong, đang khởi động lại vào firmware mới")
+        # chờ ESP32 khởi động lại, nối WiFi và trả lời
+        await asyncio.sleep(3)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 25 and not self._cancel:
+            try:
+                i = await self._ota_info(port)
+                self._line(f"✓ {i.get('device', '?')} đã chạy lại: firmware {old} → {i.get('fw', '?')}")
+                return True
+            except FwError:
+                await asyncio.sleep(1.5)
+        self._line("! Chưa thấy ESP32 trả lời sau khi khởi động lại (WiFi chậm?). Bấm 'Đọc chip' để hỏi lại")
+        return True
 
 
 # =================================================================== HTTP

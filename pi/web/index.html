@@ -231,6 +231,7 @@
   .boothint ol { margin: 4px 0 0; padding-left: 18px; }
   .fwWarn { font-size: 12px; color: #ffd58a; }
   .fwWarn:empty { display: none; }
+  #fwFlashCard.drop { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(60,198,255,.35); }
 
   @media (max-width: 1100px) {
     #fwPage { grid-template-columns: 1fr; overflow-y: auto; align-content: start; }
@@ -411,19 +412,20 @@
           <div class="row"><button class="btn" id="fwBuild">Build</button><button class="btn primary" id="fwBuildFlash">Build &amp; nạp</button></div>
         </div>
       </section>
-      <section class="glass card">
-        <h4>2 · Nạp (esptool)</h4>
+      <section class="glass card" id="fwFlashCard">
+        <h4>2 · Nạp (USB / UART / WiFi)</h4>
         <div class="frm">
           <label>File nạp<select class="field" id="fwImage"></select></label>
           <div class="row">
             <label class="btn" style="cursor:pointer">Tải file .bin lên<input type="file" id="fwFile" accept=".bin" hidden></label>
             <button class="link" id="fwDelImg" hidden>xoá file này</button>
           </div>
+          <div class="hint" id="fwUpSt">Hoặc kéo thả file .bin vào khung này.</div>
           <label id="fwOffWrap" hidden>Địa chỉ nạp (trống = tự nhận: app 0x10000, ảnh gộp 0x0)<input class="field num" id="fwOffset" placeholder="tự nhận"></label>
           <label class="chk" id="fwFullWrap"><input type="checkbox" id="fwFull"><span>Nạp đầy đủ (bootloader + bảng phân vùng + app)<small>Chỉ cần với ESP32 mới hoặc khi đổi bảng phân vùng</small></span></label>
           <label>Cổng<span class="row" style="flex-wrap:nowrap"><select class="field" id="fwPort"></select><button class="btn" id="fwPortRf" title="Quét lại cổng">↻</button></span></label>
-          <label>Tốc độ nạp (baud)<select class="field" id="fwBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
-          <label class="chk"><input type="checkbox" id="fwManual"><span>Vào chế độ nạp bằng tay (BOOT + EN)<small>Bắt buộc khi nạp qua dây UART của Pi (Pi không nối chân EN / IO0)</small></span></label>
+          <label id="fwBaudWrap">Tốc độ nạp (baud)<select class="field" id="fwBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
+          <label class="chk" id="fwManualWrap"><input type="checkbox" id="fwManual"><span>Vào chế độ nạp bằng tay (BOOT + EN)<small>Bắt buộc khi nạp qua dây UART của Pi (Pi không nối chân EN / IO0)</small></span></label>
           <div class="boothint" id="fwBootHint" hidden>Trước khi bấm <b>Nạp</b>:
             <ol><li>Giữ nút <b>BOOT</b> (IO0) trên ESP32</li><li>Nhấn rồi thả <b>EN</b> (RST)</li><li>Thả <b>BOOT</b></li></ol>
             Nạp xong nhấn <b>EN</b> một lần để chạy firmware mới.</div>
@@ -1138,8 +1140,8 @@
     };
   }
   // ------------------------------------------------------------ tab Firmware
-  // Mã nguồn các vi điều khiển (firmware/), build bằng PlatformIO, nạp bằng esptool (pi/robot/firmware.py)
-  const FW = { info: null, tid: null, files: [], path: null, orig: "", editing: false, job: null, tree: null, lastCr: false, portSet: false };
+  // Mã nguồn các vi điều khiển (firmware/), build bằng PlatformIO, nạp bằng esptool hoặc qua WiFi (OTA) (pi/robot/firmware.py)
+  const FW = { info: null, tid: null, files: [], path: null, orig: "", editing: false, job: null, tree: null, lastCr: false, portSet: false, extraPorts: [], lastPort: "" };
   function setTab(t) {
     if (t === tab) return;
     tab = t;
@@ -1192,16 +1194,29 @@
     fillSelect($("fwEnv"), t.envs.map((e) => [e.name, e.name + (e.name === t.default_env ? " (mặc định)" : "")]), t.default_env);
     const imgs = t.images.map((m) => [m.id, `${m.name} · ${kb(m.size)} · ${hhmm(m.mtime)}${m.kind === "merged" ? " · ảnh gộp" : m.kind === "unknown" ? " · ?" : ""}`]);
     fillSelect($("fwImage"), imgs.length ? imgs : [["", "— chưa có: build hoặc tải .bin lên —"]], `build:${t.default_env}`);
-    const ports = I.ports.map((p) => [p.device, p.device + (p.desc ? ` · ${p.desc}` : "")]);
+    // ESP32 có OTA (mic): cổng "WiFi" đứng đầu và được chọn sẵn, không cần cắm dây
+    const ota = t.ota ? [[t.ota, `${t.ota} · WiFi OTA (không cần cắm dây)`]] : [];
+    const ports = ota.concat(I.ports.map((p) => [p.device, p.device + (p.desc ? ` · ${p.desc}` : "")]))
+      .concat(FW.extraPorts.filter((d) => d !== t.ota && !I.ports.some((p) => p.device === d)).map((d) => [d, `${d} · nhập tay`]))
+      .concat([["__custom", "Nhập cổng khác… (vd ota://192.168.1.60, socket://127.0.0.1:7001)"]]);
     const pref = I.ports.find((p) => p.usb && /CP210|CH34|UART|USB/i.test(p.desc)) || I.ports.find((p) => p.usb) || I.ports[0];
-    fillSelect($("fwPort"), ports.length ? ports : [["", "— không thấy cổng nào —"]], pref && pref.device);
+    fillSelect($("fwPort"), ports, t.ota || (pref && pref.device));
     if (!FW.portSet) { $("fwBaud").value = String(I.flash_baud); FW.portSet = true; onPortChange(); }
     renderFwForm(); renderJob(); fwLink();
   }
 
   const selImage = () => { const t = curT(); return t && t.images.find((m) => m.id === $("fwImage").value); };
   const selPort = () => FW.info && FW.info.ports.find((p) => p.device === $("fwPort").value);
-  function onPortChange() { const p = selPort(); $("fwManual").checked = !!p && !p.usb; renderFwForm(); }
+  const isOta = () => $("fwPort").value.startsWith("ota://");
+  function onPortChange() {
+    if ($("fwPort").value === "__custom") {   // cổng không quét được: socket://, rfc2217://, /dev/ttyX…
+      const d = (prompt("Cổng nạp (vd COM5, /dev/ttyUSB1, ota://192.168.1.60 = qua WiFi, socket://127.0.0.1:7001):", FW.extraPorts[0] || "") || "").trim();
+      if (d && !FW.extraPorts.includes(d)) FW.extraPorts.unshift(d);
+      FW.lastPort = d || FW.lastPort; renderFw(); $("fwPort").value = d || FW.lastPort || "";
+    }
+    FW.lastPort = $("fwPort").value;
+    const p = selPort(); $("fwManual").checked = !!p && !p.usb && !isOta(); renderFwForm();
+  }
   function renderFwForm() {
     const t = curT(); if (!t) return;
     const env = (t.envs.find((e) => e.name === $("fwEnv").value) || {});
@@ -1209,8 +1224,12 @@
     const img = selImage(), up = img && img.id.startsWith("upload:");
     $("fwOffWrap").hidden = !up; $("fwDelImg").hidden = !up;
     if (up) $("fwOffset").placeholder = img.offset !== null ? `tự nhận: 0x${img.offset.toString(16)}` : "không nhận ra, nhập vd 0x10000";
-    $("fwFullWrap").hidden = !(img && img.full);
+    const ota = isOta();
+    if (ota) $("fwManual").checked = false;
+    $("fwFullWrap").hidden = !(img && img.full) || ota;
+    $("fwBaudWrap").hidden = $("fwManualWrap").hidden = ota;
     $("fwBootHint").hidden = !$("fwManual").checked;
+    $("fwChip").textContent = ota ? "Hỏi qua WiFi" : "Đọc chip";
     const p = selPort(), W = [];
     const envOf = (id) => id && id.startsWith("build:") ? id.slice(6) : null;
     const testEnv = (e) => e && e !== t.main_env;
@@ -1219,14 +1238,19 @@
       if (testEnv(envOf(img && img.id)) || testEnv($("fwEnv").value)) W.push(`Env test dùng chung UART0 với Pi: robotd sẽ không nhận IMU cho tới khi nạp lại env ${t.main_env}.`);
       if (p && p.link) W.push("Nạp qua dây UART của Pi: robotd tạm đóng UART, xe dừng trong lúc nạp.");
       else if (p && FW.info.link.open) W.push("Pi đang nối UART0 của ESP32: robotd tạm đóng UART và thả GPIO14 trong lúc nạp qua USB.");
-    } else if (p && p.link) W.push(`${t.name} không nối dây UART của Pi: chọn cổng USB của nó.`);
+    } else if (p && p.link) W.push(`${t.name} không nối dây UART của Pi: chọn cổng WiFi OTA hoặc cổng USB của nó.`);
+    if (ota) {
+      W.push("Nạp qua WiFi: ESP32 nhận file, tự kiểm tra rồi khởi động lại (mic ngắt vài giây). Lỗi giữa chừng thì vẫn chạy firmware cũ.");
+      if (img && img.kind !== "app") W.push("Qua WiFi chỉ nạp được ảnh app (firmware.bin), không nạp ảnh gộp / bootloader.");
+      if (t.ota && $("fwPort").value === t.ota) W.push(`Lần đầu (ESP32 chưa có firmware hỗ trợ OTA) phải nạp qua USB một lần.`);
+    }
     if (img && img.kind === "unknown") W.push("File .bin không có header ESP32 (0xE9): kiểm tra lại, nhập địa chỉ nạp.");
     $("fwWarn").innerHTML = W.map((w) => `<div>• ${esc(w)}</div>`).join("");
     renderButtons();
   }
   function renderButtons() {
     const I = FW.info, run = FW.job && FW.job.state === "running";
-    const pio = I && I.tools.pio, et = I && I.tools.esptool, port = !!$("fwPort").value;
+    const pio = I && I.tools.pio, et = I && (I.tools.esptool || isOta()), port = !!$("fwPort").value;
     $("fwBuild").disabled = run || !pio || !$("fwEnv").value;
     $("fwBuildFlash").disabled = run || !pio || !et || !port;
     $("fwFlash").disabled = run || !et || !port || !$("fwImage").value;
@@ -1244,7 +1268,7 @@
   }
   function fwLink() {
     const I = FW.info, t = curT(); if (!I) return;
-    if (t && !t.pi_uart) { $("fwLink").textContent = `${t.name} không nối UART với Pi: nạp qua cổng USB của nó (cắm vào Pi hoặc laptop).`; return; }
+    if (t && !t.pi_uart) { $("fwLink").textContent = `${t.name} không nối UART với Pi: nạp qua WiFi (${t.ota || "ota://…"}), hoặc qua cổng USB (cắm vào Pi hoặc laptop) cho lần đầu.`; return; }
     const r = (S && S.robot) || {};
     const info = (r.texts || []).slice().reverse().find((x) => /INFO:fw=/.test(x));
     const fwv = info ? info.match(/fw=(\S+)/)[1] : null;
@@ -1315,7 +1339,9 @@
   $("fwTargets").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tid]"); if (!b || b.dataset.tid === FW.tid) return;
     if (dirty() && !confirm("File đang sửa chưa lưu. Bỏ thay đổi?")) return;
-    FW.tid = b.dataset.tid; FW.path = null; FW.editing = false; renderFw(); onPortChange(); loadTree();
+    FW.tid = b.dataset.tid; FW.path = null; FW.editing = false;
+    $("fwPort").value = "";   // chọn lại cổng mặc định của vi điều khiển này (mic: WiFi OTA)
+    renderFw(); onPortChange(); loadTree();
   });
   $("fwReload").onclick = () => { if (!dirty() || confirm("Bỏ thay đổi chưa lưu?")) { FW.editing = false; const p = FW.path; FW.path = null; FW.tree = null; loadTree().then(() => p && openFile(p)); } };
   $("fwEdit").onclick = () => setEditing(true);
@@ -1349,21 +1375,36 @@
     fwRun(`/api/fw/${FW.tid}/flash`, { image: img.id, offset: $("fwOffWrap").hidden ? null : $("fwOffset").value.trim() || null, ...flashOpts() },
       `Nạp "${img.name}" vào ${curT().name} qua ${$("fwPort").value}?` + manualMsg());
   };
-  $("fwChip").onclick = () => fwRun(`/api/fw/${FW.tid}/chip`, flashOpts(), $("fwManual").checked ? "Đã đưa ESP32 vào chế độ nạp (BOOT + EN) chưa?" : null);
+  $("fwChip").onclick = () => fwRun(`/api/fw/${FW.tid}/chip`, flashOpts(), $("fwManual").checked && !isOta() ? "Đã đưa ESP32 vào chế độ nạp (BOOT + EN) chưa?" : null);
   $("fwCancel").onclick = () => api("POST", "/api/fw/cancel").catch((e) => toast(e.message));
   $("fwPortRf").onclick = () => fwRefresh();
   $("fwPort").onchange = onPortChange;
   ["fwEnv", "fwImage"].forEach((id) => $(id).onchange = renderFwForm);
   $("fwManual").onchange = renderFwForm;
-  $("fwFile").onchange = async () => {
-    const f = $("fwFile").files[0]; $("fwFile").value = ""; if (!f) return;
+  // tải .bin lên: nút chọn file hoặc kéo thả vào khung "2 · Nạp"; trạng thái hiện cố định dưới nút (không chỉ toast)
+  function upStatus(cls, msg) { const el = $("fwUpSt"); el.className = "hint " + cls; el.textContent = msg; }
+  async function uploadBin(f) {
+    if (!f) { upStatus("lg-wr", "Trình duyệt không trả về file nào. Thử kéo thả file vào khung này, hoặc mở web bằng Chrome/Edge."); return; }
+    if (!/\.bin$/i.test(f.name)) { upStatus("lg-er", `"${f.name}" không phải file .bin`); return; }
+    const t = curT();
+    upStatus("lg-wr", `Đang tải ${f.name} (${kb(f.size)}) lên ${t ? t.name : ""}…`);
     const fd = new FormData(); fd.append("file", f, f.name);
     try {
       const r = await api("POST", `/api/fw/${FW.tid}/upload`, fd);
-      toast(`Đã tải lên ${f.name} (${kb(r.size)})` + (r.kind === "unknown" ? " · không nhận ra loại file" : ""));
       await fwRefresh(); $("fwImage").value = r.id; renderFwForm();
-    } catch (e) { toast("Tải lên lỗi: " + e.message, 4500); }
-  };
+      upStatus(r.kind === "unknown" ? "lg-wr" : "lg-ok", `✓ Đã tải lên ${f.name} (${kb(r.size)}) vào ${t ? t.name : ""}` +
+        (r.kind === "unknown" ? " · không có header ESP32 (0xE9): kiểm tra lại file" : ` · đã chọn trong ô File nạp`));
+    } catch (e) { upStatus("lg-er", "✗ Tải lên lỗi: " + e.message); }
+  }
+  $("fwFile").onchange = () => { const f = $("fwFile").files[0]; uploadBin(f).finally(() => { $("fwFile").value = ""; }); };
+  {
+    const card = $("fwFlashCard");
+    ["dragenter", "dragover"].forEach((k) => card.addEventListener(k, (e) => { e.preventDefault(); card.classList.add("drop"); }));
+    ["dragleave", "drop"].forEach((k) => card.addEventListener(k, (e) => { e.preventDefault(); card.classList.remove("drop"); }));
+    card.addEventListener("drop", (e) => uploadBin(e.dataTransfer.files[0]));
+    // thả trượt ra ngoài khung: không để trình duyệt mở file .bin và rời khỏi trang
+    ["dragover", "drop"].forEach((k) => window.addEventListener(k, (e) => { if (tab === "fw" && !card.contains(e.target)) e.preventDefault(); }));
+  }
   $("fwDelImg").onclick = async () => {
     const img = selImage(); if (!img || !confirm(`Xoá file "${img.id.slice(7)}"?`)) return;
     try { await api("DELETE", `/api/fw/${FW.tid}/upload/${encodeURIComponent(img.id.slice(7))}`); fwRefresh(); } catch (e) { toast(e.message); }

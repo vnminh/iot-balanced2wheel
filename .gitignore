@@ -11,3 +11,6 @@ Speech-control/models/
 firmware-mic/.pio/
 firmware-mic/include/secrets.h
 .build-slam2/
+
+# file .bin giả để thử tab Firmware (pi/tools/make_fake_bin.py)
+pi/tools/fake_bins/
