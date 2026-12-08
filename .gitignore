@@ -14,3 +14,4 @@ firmware-mic/include/secrets.h
 
 # file .bin giả để thử tab Firmware (pi/tools/make_fake_bin.py)
 pi/tools/fake_bins/
+*.docx
