@@ -110,6 +110,8 @@ void otaPoll() {
     Serial.printf("WiFi OK: \"%s\" (BSSID %s, kenh %d, RSSI %d), IP %s, gateway %s\n", WiFi.SSID().c_str(),
                   WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI(), WiFi.localIP().toString().c_str(),
                   WiFi.gatewayIP().toString().c_str());
+    if (!WiFi.gatewayIP().isSet())
+      Serial.println("!! Khong co gateway: IP khong do DHCP cap (IP tinh cu trong flash?). Xoa flash roi nap lai");
     Serial.printf("Nap qua WiFi: ota://%s.local hoac ota://%s%s\n", devName, WiFi.localIP().toString().c_str(),
                   strlen(OTA_PASS) ? " (co mat khau OTA)" : "");
   }

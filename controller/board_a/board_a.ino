@@ -113,6 +113,9 @@ void setup() {
 
   piIp.fromString(PI_HOST);
   WiFi.mode(WIFI_STA);
+  // Bật lại DHCP: vùng cấu hình SDK ở cuối flash (esptool không ghi đè) có thể còn IP tĩnh của firmware cũ
+  // -> board "có IP" sai mạng, gateway trống, không ai tới được. IP do WiFi (hotspot / router) cấp.
+  WiFi.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));
   WiFi.setSleepMode(WIFI_NONE_SLEEP);          // ngủ WiFi làm âm thanh giật
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
