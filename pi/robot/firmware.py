@@ -115,7 +115,10 @@ class Firmware:
         self.restore_tx = fc.get("restore_tx", "pinctrl set 14 a0 pn")
         self.emit: Callable[[dict], None] = lambda m: None
         self.job: Optional[dict] = None
-        self.log: deque = deque(maxlen=1500)   # [text, cr]
+        self.log: deque = deque(maxlen=1500)   # nhật ký build / nạp: [text, cr]
+        self.serlog: deque = deque(maxlen=3000)   # Serial monitor: text
+        self.bjob: Optional[dict] = None
+        self.mjob: Optional[dict] = None
         self._task: Optional[asyncio.Task] = None
         self._proc = None
         self._cancel = False
@@ -358,9 +361,12 @@ class Firmware:
                 "tools": {"pio": self.pio_path(), "esptool": esp_ver if esp else None},
                 "link": {"port": self.robot.cfg["serial"].get("port") or None, "open": bool(self.robot.link),
                          "imu_rate": round(self.robot.imu_rate, 1)},
-                "job": self.job, "log": list(self.log)[-400:]}
+                # job: tác vụ hiện tại / gần nhất (mọi loại); bjob: build / nạp / đọc chip gần nhất; mjob: Serial gần nhất
+                "job": self.job, "bjob": self.bjob, "mjob": self.mjob,
+                "log": list(self.log)[-400:], "serlog": list(self.serlog)[-600:]}
 
     def _line(self, text: str, cr: bool = False) -> None:
+        """Nhật ký build / nạp."""
         text = ANSI.sub("", text).rstrip()
         if cr and self.log and self.log[-1][1]:
             self.log[-1] = [text, True]
@@ -368,32 +374,44 @@ class Firmware:
             self.log.append([text, cr])
         self.emit({"type": "fw_log", "line": text, "cr": cr})
 
-    def _start(self, kind: str, title: str, coro, keep_log: bool = False) -> dict:
+    def _ser_line(self, text: str) -> None:
+        """Serial monitor: bộ nhớ riêng, không đẩy trôi nhật ký build / nạp."""
+        self.serlog.append(text)
+        self.emit({"type": "fw_ser", "line": text})
+
+    def _start(self, kind: str, title: str, coro) -> dict:
         if self.busy():
             coro.close()
             raise FwError("Đang có tác vụ khác, chờ xong hoặc huỷ")
-        if not keep_log:   # Serial monitor mở ngay sau khi nạp: giữ nhật ký nạp ở phía trên
-            self.log.clear()
         self._cancel = False
         self.job = {"kind": kind, "title": title, "state": "running", "started": time.time(), "ended": None}
-        self.emit({"type": "fw_job", "job": self.job, "reset": not keep_log})
+        if kind == "monitor":
+            self.mjob = self.job
+        else:
+            self.log.clear()
+            self.bjob = self.job
+        self.emit({"type": "fw_job", "job": self.job, "reset": kind != "monitor"})
         self._task = asyncio.create_task(self._wrap(coro))
         return self.job
 
     async def _wrap(self, coro) -> None:
+        monitor = self.job["kind"] == "monitor"   # Serial monitor: "Dừng" là kết thúc bình thường
+        out = self._ser_line if monitor else self._line
         state = "error"
         try:
             state = "ok" if await coro else ("cancelled" if self._cancel else "error")
         except FwError as e:
-            self._line(f"✗ {e}")
+            out(f"✗ {e}")
         except Exception as e:   # lỗi bất ngờ vẫn phải kết thúc job
-            self._line(f"✗ Lỗi: {type(e).__name__}: {e}")
+            out(f"✗ Lỗi: {type(e).__name__}: {e}")
         finally:
-            monitor = self.job["kind"] == "monitor"   # Serial monitor: "Dừng" là kết thúc bình thường
             if self._cancel and not monitor:
                 state = "cancelled"
             self.job = {**self.job, "state": state, "ended": time.time()}
-            if not (monitor and state == "ok"):
+            if monitor:
+                self.mjob = self.job
+            else:
+                self.bjob = self.job
                 self._line({"ok": "✓ Xong", "cancelled": "■ Đã huỷ", "error": "✗ Thất bại"}[state])
             self.emit({"type": "fw_job", "job": self.job})
 
@@ -591,7 +609,7 @@ class Firmware:
         if link_port and self.robot.link and _real(port) == _real(link_port):
             raise FwError("Cổng này là UART của robotd (đang nhận IMU từ ESP32 #1): không mở Serial monitor được")
         self._reset_req = reset
-        return self._start("monitor", f"Serial {port} · {baud} baud", self._monitor(port, baud), keep_log=True)
+        return self._start("monitor", f"Serial {port} · {baud} baud", self._monitor(port, baud))
 
     def monitor_reset(self) -> None:
         if not (self.busy() and self.job and self.job["kind"] == "monitor"):
@@ -624,7 +642,7 @@ class Firmware:
         loop = asyncio.get_running_loop()
 
         def emit(text: str) -> None:
-            loop.call_soon_threadsafe(self._line, text)
+            loop.call_soon_threadsafe(self._ser_line, text)
 
         def run() -> Optional[str]:
             try:
@@ -636,7 +654,7 @@ class Firmware:
             except (serial.SerialException, ValueError, OSError) as e:
                 return (f"Không mở được {port}: {e}. Cổng đang bị chương trình khác giữ (Arduino IDE, "
                         f"pio device monitor)? Hoặc board đã bị rút")
-            emit(f"── Serial {port} · {baud} baud ── (nạp / build sẽ tự đóng cổng; bấm Dừng để đóng)")
+            emit(f"── Serial {port} · {baud} baud ── (nạp / build sẽ tự đóng cổng)")
             buf, last = b"", time.monotonic()
             try:
                 while not self._cancel:
@@ -669,7 +687,7 @@ class Firmware:
         err = await loop.run_in_executor(None, run)
         if err:
             raise FwError(err)
-        self._line(f"■ Đã đóng cổng Serial {port}")
+        self._ser_line(f"■ Đã đóng cổng Serial {port}")
         return True
 
     # ------------------------------------------------------- nạp qua WiFi
@@ -844,6 +862,11 @@ def add_routes(app: web.Application, fw: Firmware) -> None:
         return web.json_response(fw.files(t))
 
     @handler
+    async def serial_clear(_r, _t):
+        fw.serlog.clear()
+        return web.json_response({"ok": True})
+
+    @handler
     async def file_get(r, t):
         return web.Response(text=fw.read_src(t, r.query.get("path", "")), headers={"Cache-Control": "no-store"})
 
@@ -903,6 +926,7 @@ def add_routes(app: web.Application, fw: Firmware) -> None:
     app.router.add_get("/api/fw", info)
     app.router.add_post("/api/fw/cancel", cancel)
     app.router.add_post("/api/fw/serial/reset", monitor_reset)
+    app.router.add_post("/api/fw/serial/clear", serial_clear)
     app.router.add_post("/api/fw/{tid}/monitor", monitor)
     app.router.add_get("/api/fw/{tid}/files", files)
     app.router.add_get("/api/fw/{tid}/file", file_get)
