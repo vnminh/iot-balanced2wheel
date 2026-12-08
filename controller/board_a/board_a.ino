@@ -15,8 +15,9 @@
 
 #include "secrets.h"      // WIFI_SSID, WIFI_PASS, PI_HOST, PI_PORT, PI_PATH
 #include "ws_client.h"
+#include "ota_8266.h"     // nạp firmware qua WiFi: ota://iotck-mic-a.local
 
-#define FW_VERSION "iotck-mic-esp8266-1.0"
+#define FW_VERSION "iotck-mic-esp8266-1.1"   // 1.1: nạp qua WiFi (OTA)
 #define DEVICE_NAME "iotck-mic-a"
 #define SOFTWARE_GAIN 0.5f       // nửa mức (-6 dB): đo thực 2026-11-29 nói sát micro chạm 0 dBFS (vỡ tiếng). Pi còn có --gain
 #define CAPTURE_RATE 32000
@@ -110,9 +111,11 @@ void setup() {
   WiFi.setSleepMode(WIFI_NONE_SLEEP);          // ngủ WiFi làm âm thanh giật
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  otaBegin(DEVICE_NAME, FW_VERSION);
 }
 
 void loop() {
+  otaPoll();   // trước khi đọc I2S: luôn nhận được yêu cầu nạp qua WiFi
   // 1) thu một khung 20 ms: 640 cặp mẫu 32 kHz -> 320 mẫu 16 kHz (chặn ~20 ms, DMA tự đệm)
   float peak = 0;
   for (int i = 0; i < FRAME; i++) {

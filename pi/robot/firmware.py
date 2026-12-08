@@ -17,7 +17,8 @@ USB của NodeMCU (esptool tự reset vào chế độ nạp), ảnh firmware.bi
 Nạp qua WiFi (OTA, cổng "ota://<host>[:port]"), cho target có "ota_host": HTTP OTA server trên chip
 (vd firmware-mic/src/ota.cpp).
 Pi POST firmware.bin (ảnh app) tới http://<host>/update, ESP32 ghi vào phân vùng OTA còn lại rồi tự khởi động lại.
-Mật khẩu: OTA_PASS trong include/secrets.h của target (hoặc "ota_password" trong cấu hình).
+Mật khẩu: OTA_PASS trong secrets.h (hoặc include/secrets.h) của target, hoặc "ota_password" trong cấu hình.
+Khối điều khiển ESP8266 có OTA từ firmware 1.1 (controller/*/ota_8266.cpp): ota://iotck-mic-a.local, ota://iotck-ctrl-b.local.
 Lần nạp đầu (chip chưa có firmware hỗ trợ OTA) vẫn phải qua USB.
 """
 from __future__ import annotations
@@ -61,9 +62,12 @@ DEFAULT_TARGETS = [{
     "id": tid, "name": name, "role": role, "chip": "esp8266", "project": f"../../controller/{tid}",
     "pi_uart": False, "main_env": tid, "require": {"secrets.h": ["secrets.h.example", '"TEN_WIFI"']},
     "app_offset": 0x0, "bootloader_offset": None, "partitions_offset": None, "otadata_offset": None,
-} for tid, name, role in (
-    ("board_a", "ESP8266 A · mic", "Khối điều khiển: mic INMP441 → WiFi WebSocket → Pi :8765 (Speech-control)"),
-    ("board_b", "ESP8266 B · joystick", "Khối điều khiển: joystick ADS1115 + TFT → WiFi WebSocket → robotd :8080"),
+    "ota_host": f"{dev}.local",   # DEVICE_NAME trong board_x.ino (mDNS), hoặc nhập ota://<IP>
+} for tid, name, role, dev in (
+    ("board_a", "ESP8266 A · mic", "Khối điều khiển: mic INMP441 → WiFi WebSocket → Pi :8765 (Speech-control)",
+     "iotck-mic-a"),
+    ("board_b", "ESP8266 B · joystick", "Khối điều khiển: joystick ADS1115 + TFT → WiFi WebSocket → robotd :8080",
+     "iotck-ctrl-b"),
 )]
 
 
@@ -694,11 +698,12 @@ class Firmware:
     def _ota_token(self, t: dict) -> str:
         if t.get("ota_password") is not None:
             return str(t["ota_password"])
-        sec = t["dir"] / "include" / "secrets.h"
-        if sec.is_file():
-            m = re.search(r'^\s*#define\s+OTA_PASS\s+"([^"]*)"', sec.read_text(encoding="utf-8", errors="replace"), re.M)
-            if m:
-                return m.group(1)
+        for sec in (t["dir"] / "secrets.h", t["dir"] / "include" / "secrets.h"):   # ESP8266: thư mục gốc; PlatformIO: include/
+            if sec.is_file():
+                m = re.search(r'^\s*#define\s+OTA_PASS\s+"([^"]*)"', sec.read_text(encoding="utf-8", errors="replace"),
+                              re.M)
+                if m:
+                    return m.group(1)
         return ""
 
     async def _http(self, port: str, method: str, path: str, headers: Optional[dict] = None,
@@ -709,13 +714,13 @@ class Firmware:
         try:
             await asyncio.wait_for(loop.getaddrinfo(host, p, type=socket.SOCK_STREAM), 8)
         except (OSError, asyncio.TimeoutError):
-            raise FwError(f"Không tìm thấy {host} trong mạng: ESP32 chưa bật / chưa nối WiFi, hoặc Pi không phân giải "
-                          f"được mDNS. Thử nhập IP: Cổng → Nhập cổng khác… → ota://192.168.x.x "
-                          f"(IP có trong log Speech-control: journalctl --user -u voice)")
+            raise FwError(f"Không tìm thấy {host} trong mạng: board chưa bật / chưa nối WiFi / khác mạng LAN, hoặc máy này "
+                          f"không phân giải được mDNS. Thử nhập IP: Cổng → Nhập cổng khác… → ota://192.168.x.x "
+                          f"(IP của board: xem tab Serial lúc board khởi động, dòng 'WiFi OK, IP ...')")
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(host, p), 6)
         except (OSError, asyncio.TimeoutError) as e:
-            raise FwError(f"Không kết nối được {host}:{p} ({e.__class__.__name__}). Nếu ESP32 đang chạy firmware chưa có "
+            raise FwError(f"Không kết nối được {host}:{p} ({e.__class__.__name__}). Nếu board đang chạy firmware chưa có "
                           f"OTA (lần đầu) thì phải nạp qua USB một lần")
         try:
             total = sum(len(b) for b in body) if body is not None else 0
@@ -729,7 +734,7 @@ class Firmware:
                 for part in body:
                     for i in range(0, len(part), 4096):
                         if self._cancel:
-                            raise FwError("Đã huỷ: ESP32 bỏ phần đã nhận và giữ firmware cũ")
+                            raise FwError("Đã huỷ: board bỏ phần đã nhận và giữ firmware cũ")
                         chunk = part[i:i + 4096]
                         writer.write(chunk)
                         await asyncio.wait_for(writer.drain(), 20)
@@ -740,7 +745,7 @@ class Firmware:
                             kbps = sent / 1024 / max(time.monotonic() - t0, 1e-3)
                             self._line(f"Gửi qua WiFi... {sent // 1024}/{total // 1024} kB ({pct} %) · {kbps:.0f} kB/s",
                                        cr=True)
-                self._line("Đã gửi hết, ESP32 đang kiểm tra và ghi phân vùng khởi động...")
+                self._line("Đã gửi hết, board đang kiểm tra và ghi firmware...")
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout)
             lines = head.decode("latin-1").split("\r\n")
             status = int(lines[0].split()[1])
@@ -761,11 +766,11 @@ class Firmware:
     async def _ota_info(self, port: str) -> dict:
         status, text = await self._http(port, "GET", "/")
         if status != 200:
-            raise FwError(f"ESP32 trả lời {status}: {text[:200]} (không phải firmware có OTA?)")
+            raise FwError(f"Board trả lời {status}: {text[:200]} (không phải firmware có OTA?)")
         try:
             return json.loads(text)
         except ValueError:
-            raise FwError(f"{port} không phải ESP32 có OTA (trả lời: {text[:120]})")
+            raise FwError(f"{port} không phải board có OTA (trả lời: {text[:120]})")
 
     async def _ota_probe(self, t: dict, port: str) -> bool:
         self._line(f"Hỏi {port} ({':'.join(map(str, _ota_addr(port)))}) qua WiFi")
@@ -785,12 +790,12 @@ class Firmware:
         self._line(f"  {f.name}  ({len(data) / 1024:.0f} kB)  md5 {hashlib.md5(data).hexdigest()}")
         i = await self._ota_info(port)
         old = i.get("fw", "?")
-        self._line(f"ESP32 {i.get('device', '?')} đang chạy {old}, phân vùng OTA còn {i.get('free_sketch', 0) // 1024} kB")
+        self._line(f"{t['chip'].upper()} {i.get('device', '?')} đang chạy {old}, phân vùng OTA còn {i.get('free_sketch', 0) // 1024} kB")
         if i.get("free_sketch") and len(data) > i["free_sketch"]:
             raise FwError(f"File {len(data) // 1024} kB lớn hơn phân vùng OTA ({i['free_sketch'] // 1024} kB)")
         token = self._ota_token(t)
         if i.get("auth") and not token:
-            raise FwError("ESP32 yêu cầu mật khẩu OTA nhưng include/secrets.h trên Pi chưa có OTA_PASS: thêm "
+            raise FwError("Board yêu cầu mật khẩu OTA nhưng secrets.h trên máy chạy robotd chưa có OTA_PASS: thêm "
                           "#define OTA_PASS \"...\" (giống lúc build firmware đang chạy)")
         b = uuid.uuid4().hex
         pre = (f"--{b}\r\nContent-Disposition: form-data; name=\"firmware\"; filename=\"{f.name}\"\r\n"
@@ -800,8 +805,8 @@ class Firmware:
             "Content-Type": f"multipart/form-data; boundary={b}", "X-OTA-Token": token,
             "X-OTA-MD5": hashlib.md5(data).hexdigest()})
         if status != 200:
-            raise FwError(f"ESP32 từ chối ({status}): {text[:200] or 'không trả lời'}")
-        self._line("✓ ESP32 đã ghi xong, đang khởi động lại vào firmware mới")
+            raise FwError(f"Board từ chối ({status}): {text[:200] or 'không trả lời'}")
+        self._line("✓ Board đã ghi xong, đang khởi động lại vào firmware mới")
         # chờ ESP32 khởi động lại, nối WiFi và trả lời
         await asyncio.sleep(3)
         t0 = time.monotonic()
@@ -812,7 +817,7 @@ class Firmware:
                 return True
             except FwError:
                 await asyncio.sleep(1.5)
-        self._line("! Chưa thấy ESP32 trả lời sau khi khởi động lại (WiFi chậm?). Bấm 'Đọc chip' để hỏi lại")
+        self._line("! Chưa thấy board trả lời sau khi khởi động lại (WiFi chậm?). Bấm 'Đọc chip' để hỏi lại")
         return True
 
 

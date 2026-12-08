@@ -277,7 +277,7 @@ def serve_ota(esp: FakeEsp, port: int, password: str) -> None:
             md5 = self.headers.get("X-OTA-MD5", "")
             if md5 and md5 != hashlib.md5(data).hexdigest():
                 return self.reply(500, "loi ghi firmware: MD5 Check Failed")
-            v = re.search(rb"iot-ck[\w-]*?-\d+\.\d+", data)
+            v = re.search(rb"iot-?ck[\w-]*?-\d+\.\d+", data)   # iot-ck-2.2 (ESP32), iotck-ctrl-esp8266-1.1
             esp.flash_bytes += len(data)
             say(f"OTA: nhận {len(data)} byte qua WiFi ({v.group().decode() if v else 'không rõ phiên bản'}), khởi động lại")
             self.reply(200, "OK")

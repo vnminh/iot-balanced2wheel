@@ -62,7 +62,7 @@ Web tự thả GPIO14 rồi trả lại, ESP32 tự reset.
 
 ---
 
-## 2. Khối điều khiển: ESP8266 A (mic) và ESP8266 B (joystick), qua USB
+## 2. Khối điều khiển: ESP8266 A (mic) và ESP8266 B (joystick), qua USB hoặc WiFi (OTA)
 
 Khối điều khiển là 2 board **ESP8266 NodeMCU**, mã nguồn trong `controller/`:
 
@@ -99,7 +99,27 @@ Mở **http://localhost:8080/#firmware**. Có Pi thì cắm USB của board vào
 - `Failed to connect to ESP8266`: sai cổng (đang chọn cổng Bluetooth COM3 / COM4?), cáp chỉ có dây nguồn, hoặc
   Arduino IDE / `pio device monitor` đang giữ cổng. Thử giảm baud xuống 115200.
 - `Chưa điền secrets.h`: mở `secrets.h` trong cây mã nguồn, điền WiFi rồi Lưu.
-- Chưa có nạp qua WiFi (OTA) cho ESP8266: mỗi lần nạp phải cắm USB.
+
+### 2b. Nạp qua WiFi (OTA), từ firmware 1.1
+
+Firmware `iotck-mic-esp8266-1.1` (board A) và `iotck-ctrl-esp8266-1.1` (board B) có sẵn nạp qua WiFi
+(`controller/*/ota_8266.cpp`). Board đang chạy bản cũ hơn thì **lần đầu nạp bản 1.1 qua USB** như trên.
+
+**Điều kiện:** máy đang chạy web (Pi hoặc laptop) và board **cùng mạng LAN** (cùng router / hotspot). Không cần cùng
+tên WiFi, nhưng phải tới được IP của nhau. ESP8266 không chạy Tailscale: không nạp OTA xuyên mạng.
+
+**Mật khẩu:** `#define OTA_PASS "..."` trong `secrets.h` của board. Máy chạy web đọc OTA_PASS từ `secrets.h` **của chính nó**
+(`controller/board_x/secrets.h` trên laptop hoặc trên Pi), hai nơi phải giống nhau. Không có OTA_PASS = không cần mật khẩu.
+`secrets.h` không được `deploy_pi.sh` copy: nạp OTA từ web trên Pi thì tự chép `secrets.h` lên Pi.
+
+1. Board bật, đã vào WiFi. Lúc khởi động board in ra tab Serial: `WiFi OK, IP 192.168.x.y. Nap qua WiFi: ota://iotck-ctrl-b.local ...`
+2. Chọn **ESP8266 A · mic** / **ESP8266 B · joystick**. Ô **Cổng** chọn `ota://iotck-mic-a.local` / `ota://iotck-ctrl-b.local`
+   (tự chọn khi không có cổng USB nào đang cắm). Không phân giải được `.local` thì **Nhập cổng khác…** → `ota://<IP>`.
+3. **Hỏi qua WiFi**: thấy phiên bản đang chạy, RSSI, dung lượng trống.
+4. **Build & nạp**: `Gửi qua WiFi... (100 %)` → `Board đã ghi xong` → `firmware 1.1 → 1.x`.
+   Board B tự về AN TOAN, gửi lệnh dừng và hiện `NAP FIRMWARE QUA WIFI...` trên màn trước khi nhận file.
+   Lỗi giữa chừng (mất WiFi, sai mật khẩu, huỷ): board vẫn chạy firmware cũ, nạp lại là được.
+
 
 ---
 

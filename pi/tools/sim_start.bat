@@ -29,9 +29,9 @@ echo Tao file .bin gia trong pi\tools\fake_bins\ ...
 %PY% tools\make_fake_bin.py
 
 start "1. ESP32 #1 GIA (xe) - go b / r + Enter o day" cmd /k %PY% tools\fake_esp32.py --mode uart --port 7000
-start "2. ESP8266 GIA (board A / B, cong USB)" cmd /k %PY% tools\fake_esp32.py --mode usb --port 7001 --fw iotck-esp8266-1.0
+start "2. ESP8266 GIA (board A / B, cong USB + WiFi OTA)" cmd /k %PY% tools\fake_esp32.py --mode usb --port 7001 --fw iotck-esp8266-1.1 --ota 7081
 timeout /t 2 /nobreak >nul
-start "3. robotd (nap ao)" cmd /k "set IOTCK_ESPTOOL=tools\mock_esptool.py&& %PY% -m robot.main --port socket://127.0.0.1:7000 --no-camera --no-slam --no-voice"
+start "3. robotd (nap ao)" cmd /k "set IOTCK_ESPTOOL=tools\mock_esptool.py&& set IOTCK_OTA_HOST=127.0.0.1:7081&& %PY% -m robot.main --port socket://127.0.0.1:7000 --no-camera --no-slam --no-voice"
 echo Cho robotd khoi dong...
 timeout /t 5 /nobreak >nul
 start "" "http://localhost:8080/#firmware"

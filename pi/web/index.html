@@ -1228,13 +1228,13 @@
     fillSelect($("fwEnv"), t.envs.map((e) => [e.name, e.name + (e.name === t.default_env ? " (mặc định)" : "")]), t.default_env);
     const imgs = t.images.map((m) => [m.id, `${m.name} · ${kb(m.size)} · ${hhmm(m.mtime)}${m.kind === "merged" ? " · ảnh gộp" : m.kind === "unknown" ? " · ?" : ""}`]);
     fillSelect($("fwImage"), imgs.length ? imgs : [["", "— chưa có: build hoặc tải .bin lên —"]], `build:${t.default_env}`);
-    // ESP32 có OTA (mic): cổng "WiFi" đứng đầu và được chọn sẵn, không cần cắm dây
+    // board có OTA (ESP8266 A / B): cổng "WiFi" đứng đầu; chọn sẵn khi không có cổng USB nào đang cắm
     const ota = t.ota ? [[t.ota, `${t.ota} · WiFi OTA (không cần cắm dây)`]] : [];
     const ports = ota.concat(I.ports.map((p) => [p.device, p.device + (p.desc ? ` · ${p.desc}` : "")]))
       .concat(FW.extraPorts.filter((d) => d !== t.ota && !I.ports.some((p) => p.device === d)).map((d) => [d, `${d} · nhập tay`]))
       .concat([["__custom", "Nhập cổng khác… (vd ota://192.168.1.60, socket://127.0.0.1:7001)"]]);
     const pref = I.ports.find((p) => p.usb && /CP210|CH34|UART|USB/i.test(p.desc)) || I.ports.find((p) => p.usb) || I.ports[0];
-    fillSelect($("fwPort"), ports, t.ota || (pref && pref.device));
+    fillSelect($("fwPort"), ports, t.ota && !(pref && pref.usb) ? t.ota : (pref && pref.device) || t.ota);
     if (!FW.portSet) { $("fwBaud").value = String(I.flash_baud); FW.portSet = true; onPortChange(); }
     renderFwForm(); renderJob(); fwLink();
   }
@@ -1278,9 +1278,10 @@
       else if (p && FW.info.link.open) W.push("Pi đang nối UART0 của ESP32: robotd tạm đóng UART và thả GPIO14 trong lúc nạp qua USB.");
     } else if (p && p.link) W.push(`${t.name} không nối dây UART của Pi: chọn cổng WiFi OTA hoặc cổng USB của nó.`);
     if (ota) {
-      W.push("Nạp qua WiFi: ESP32 nhận file, tự kiểm tra rồi khởi động lại (mic ngắt vài giây). Lỗi giữa chừng thì vẫn chạy firmware cũ.");
+      W.push(`Nạp qua WiFi: ${t.chip.toUpperCase()} nhận file, tự kiểm tra rồi khởi động lại (board ngưng vài giây). Lỗi giữa chừng thì vẫn chạy firmware cũ.`);
+      W.push("Máy đang chạy web này (Pi / laptop) phải cùng mạng LAN với board. Mật khẩu: OTA_PASS trong secrets.h của máy này, giống lúc build firmware đang chạy.");
       if (img && img.kind !== "app") W.push("Qua WiFi chỉ nạp được ảnh app (firmware.bin), không nạp ảnh gộp / bootloader.");
-      if (t.ota && $("fwPort").value === t.ota) W.push(`Lần đầu (ESP32 chưa có firmware hỗ trợ OTA) phải nạp qua USB một lần.`);
+      if (t.ota && $("fwPort").value === t.ota) W.push(`Lần đầu (board chưa có firmware hỗ trợ OTA${t.chip === "esp8266" ? ", bản < 1.1" : ""}) phải nạp qua USB một lần.`);
     }
     if (t.chip === "esp8266" && !ota) {
       if (p && !p.usb) W.push(`${t.name} nạp qua cổng USB của NodeMCU (COMx / /dev/ttyUSBx), không phải cổng này.`);

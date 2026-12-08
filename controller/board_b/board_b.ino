@@ -18,7 +18,11 @@
 
 #include "secrets.h"      // WIFI_SSID, WIFI_PASS, PI_HOST, PI_PORT
 #include "ws_client.h"
+#include "ota_8266.h"     // nạp firmware qua WiFi: ota://iotck-ctrl-b.local
 #include "vi_ascii.h"    // viJsonToAscii: bỏ dấu tiếng Việt để vẽ bằng font ASCII
+
+#define FW_VERSION "iotck-ctrl-esp8266-1.1"   // 1.1: nạp qua WiFi (OTA)
+#define DEVICE_NAME "iotck-ctrl-b"             // mDNS: iotck-ctrl-b.local
 
 // ----------------------------------------------------------------- chân
 #define PIN_SDA 5   // D1 (ADS1115 SDA, đúng như đã đấu)
@@ -321,11 +325,20 @@ static void handleButton(uint32_t now) {
   }
 }
 
+// nạp qua WiFi: loop() bị chặn vài giây -> dừng xe trước, báo trên màn hình
+static void otaStarted() {
+  setArmed(false);
+  sendStop();
+  textLine(2, "NAP FIRMWARE QUA WIFI...", ST77XX_MAGENTA);
+  textLine(52, "DANG NAP...", ST77XX_MAGENTA, 16);
+}
+static void otaFailed() { setMsg("Nap loi: chay ban cu", 5000); }
+
 void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("BOARD_B start - nap qua web OK");
+  Serial.printf("BOARD_B start %s\n", FW_VERSION);
   pinMode(PIN_SW, INPUT_PULLUP);
 
   tft.initR(INITR_BLACKTAB);
@@ -352,11 +365,13 @@ void setup() {
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   lastWifi = millis();
+  otaBegin(DEVICE_NAME, FW_VERSION, otaStarted, otaFailed);
   tft.fillScreen(ST77XX_BLACK);
   memset(uiLast, 0, sizeof uiLast);   // màn đã xoá: buộc vẽ lại mọi dòng (kể cả tiêu đề)
 }
 
 void loop() {
+  otaPoll();
   const uint32_t now = millis();
 
   // ---- joystick (20 Hz)
