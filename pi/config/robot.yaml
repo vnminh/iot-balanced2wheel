@@ -31,7 +31,8 @@ drive:                  # giới hạn lệnh (tay và goto); firmware còn ch�
   sonar_stop: 0.20      # m khoảng trống phía đang chạy: dừng NGAY (ESP32 còn dừng khẩn riêng ở ~0,17 m)
   sonar_slow: 0.55      # m: từ đây giảm tốc tuyến tính ...
   sonar_min_frac: 0.35  # ... xuống max_speed × đây, tới sonar_stop thì 0 (không bò dần tới vật)
-  sonar_corridor: 0.15  # m nửa bề rộng hành lang thân xe
+  sonar_release: 0.06   # m: đã dừng vì vật thì chỉ chạy lại khi khoảng trống > sonar_stop + chừng này
+  sonar_corridor: 0.13  # m nửa bề rộng hành lang thân xe
   sonar_fresh_s: 0.5    # số đo cũ hơn coi như thiếu dữ liệu (chạy tối đa nửa tốc độ)
 
 voice:                  # lệnh giọng nói từ Speech-control (ws://127.0.0.1:8080/ws/voice), robot/voice.py

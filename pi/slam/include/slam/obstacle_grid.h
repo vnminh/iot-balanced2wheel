@@ -40,6 +40,7 @@ public:
   void integrate(const Pose2 &sensor, double half, double d, double max_range, double t, const LogOddsParams &p);
   double value(int i, int j, double t) const;
   std::vector<Eigen::Vector2d> occupied(double t, double locc) const;
+  std::vector<Eigen::Vector2d> freeCells(double t, double lfree) const;   // tâm ô có L < lfree (siêu âm thấy trống)
   void prune(const Eigen::Vector2d &center, double half_size, double t);   // bỏ ô ngoài cửa sổ hoặc |L| ≈ 0
   void eraseDisc(const Eigen::Vector2d &c, double r, double lmin);
   size_t size() const { return cells_.size(); }
@@ -74,6 +75,7 @@ public:
   void rebuild(const std::vector<Keyframe> &kfs, const LogOddsParams &p);
   void erase(const Eigen::Vector2d &c, double r, const LogOddsParams &p);    // công cụ tẩy (lưu cùng bản đồ)
   std::vector<Eigen::Vector2d> occupied(double locc) const { return grid_.occupied(0, locc); }
+  std::vector<Eigen::Vector2d> freeCells(double lfree) const { return grid_.freeCells(0, lfree); }
   const std::vector<SonarObs> &obs() const { return obs_; }
   const std::vector<std::array<float, 3>> &erasures() const { return erase_; }
   bool save(const std::string &file) const;

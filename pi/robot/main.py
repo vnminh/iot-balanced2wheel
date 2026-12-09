@@ -114,8 +114,46 @@ class Robot:
                                  cc.get("exposure_us", 0), cc.get("gain", 4.0), cc.get("readout_s", 0.02),
                                  cc.get("extra_shift_s", 0.0), on_frame=self._on_frame)
 
+    # ----------------------------------------------------------- ghi dữ liệu thô để chỉnh PID
+    # kill -USR1 <pid robotd> -> ghi 40 s mẫu IMU 200 Hz + siêu âm + chữ + lệnh vào ~/iot-ck/logs/rec_*.csv
+    # (không cần khởi động lại; phân tích bằng pi/scripts/analyze_balance.py)
+    def start_record(self, seconds: float = 40.0) -> None:
+        import threading
+        if not hasattr(self, "_rec_lock"):
+            self._rec_lock = threading.Lock()
+        d = Path.home() / "iot-ck" / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        with self._rec_lock:
+            if getattr(self, "_rec_f", None):
+                self._rec_f.close()
+            p = d / time.strftime("rec_%Y%m%d_%H%M%S.csv")
+            self._rec_f = open(p, "w", buffering=1 << 16)
+            self._rec_f.write("# I,t,pitch_deg,gx,gy,gz(deg/s),stepsL,stepsR,flags,cmd_v,cmd_t,ax,ay,az(m/s2) | S,t,idx,mm | T,t,text | "
+                              "C,t,v,t,source\n")
+            self._rec_until = time.monotonic() + seconds
+        print("ghi dữ liệu:", p, f"{seconds:.0f} s", flush=True)
+
+    def _rec(self, line: str) -> None:
+        f = getattr(self, "_rec_f", None)
+        if f is None:
+            return
+        with self._rec_lock:
+            if self._rec_f is None:
+                return
+            if time.monotonic() > self._rec_until:
+                self._rec_f.close()
+                self._rec_f = None
+                print("ghi dữ liệu: xong", flush=True)
+                return
+            self._rec_f.write(line)
+
     # ----------------------------------------------------------- callbacks
     def _on_imu(self, s: ImuSample) -> None:
+        if getattr(self, "_rec_f", None) is not None:
+            g = [math.degrees(x) for x in s.gyro]
+            p = math.degrees(s.pitch) if s.pitch is not None else float("nan")
+            self._rec(f"I,{s.t:.4f},{p:.3f},{g[0]:.2f},{g[1]:.2f},{g[2]:.2f},{s.steps[0]},{s.steps[1]},{s.flags},"
+                      f"{self.cmd[0]:.3f},{self.cmd[1]:.3f},{s.acc[0]:.3f},{s.acc[1]:.3f},{s.acc[2]:.3f}\n")
         self._imu_count += 1
         now = time.monotonic()
         if now - self._rate_t >= 1.0:
@@ -127,6 +165,8 @@ class Robot:
             self.voice.on_imu(s)
 
     def _on_sonar(self, s: SonarSample) -> None:
+        if getattr(self, "_rec_f", None) is not None:
+            self._rec(f"S,{s.t:.4f},{s.idx},{s.mm}\n")
         self.sonar.update(s.t, s.idx, s.mm)
         if self.slam:
             self.slam.push_sonar(s)
@@ -139,6 +179,8 @@ class Robot:
                 self.cmd = (vc, t)
                 self.sonar_cap = cap
                 self.link.set_velocity(vc, t)
+                if getattr(self, "_rec_f", None) is not None:
+                    self._rec(f"C,{time.monotonic():.4f},{vc:.3f},{t:.3f},sonar\n")
 
     def _sonar_limit(self, v: float) -> tuple:
         """(v sau khi áp trần siêu âm theo chiều đang chạy, trần hoặc None). Vùng chậm [stop, slow]: giảm tuyến tính
@@ -148,11 +190,20 @@ class Robot:
         mv = self.drive_cfg["max_speed"]
         stop, slow = self.drive_cfg.get("sonar_stop", 0.20), self.drive_cfg.get("sonar_slow", 0.55)
         frac = self.drive_cfg.get("sonar_min_frac", 0.35)
-        clear, ok = self.front_clear(1 if v > 0 else -1)
-        if not math.isfinite(clear):
-            cap = mv
-        elif clear <= stop:
+        d = 1 if v > 0 else -1
+        clear, ok = self.front_clear(d)
+        # Đã dừng vì vật: chỉ nhả khi khoảng trống > stop + sonar_release (không dừng / chạy / dừng lặp lại sát vật)
+        latched = getattr(self, "_sonar_latch", {})
+        self._sonar_latch = latched
+        rel = self.drive_cfg.get("sonar_release", 0.06)
+        if math.isfinite(clear) and clear <= stop:
+            latched[d] = True
+        elif latched.get(d) and (not math.isfinite(clear) or clear > stop + rel):
+            latched[d] = False
+        if latched.get(d):
             cap = 0.0
+        elif not math.isfinite(clear):
+            cap = mv
         else:
             u = max(0.0, min(1.0, (clear - stop) / max(1e-3, slow - stop)))
             cap = mv * (frac + (1 - frac) * u)
@@ -180,6 +231,8 @@ class Robot:
     def _on_text(self, text: str) -> None:
         if text.startswith("HB:"):
             return
+        if getattr(self, "_rec_f", None) is not None:
+            self._rec(f"T,{time.monotonic():.4f},{text.replace(',', ' ')}\n")
         self.texts = (self.texts + [f"{time.strftime('%H:%M:%S')} {text}"])[-20:]
         if text.startswith("SONAR:"):
             self.sonar.blocked_fw = "" if text.startswith("SONAR:CLEAR") else text[6:]
@@ -719,6 +772,7 @@ def main() -> int:
     def _sig(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _sig)
+    signal.signal(signal.SIGUSR1, lambda *_: robot.start_record(float(os.environ.get("REC_SECONDS", "40"))))
     try:
         web.run_app(app, host=cfg["web"]["host"], port=cfg["web"]["port"], print=lambda s: print(s), handle_signals=False)
     except KeyboardInterrupt:

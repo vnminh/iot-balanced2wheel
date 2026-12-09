@@ -11,7 +11,7 @@ struct RobotCfg {
   double wheel_base = 0.17;
   int steps_per_rev = 200;
   int microsteps = 16;
-  double body_radius = 0.10;
+  double body_radius = 0.11;   // m: nửa bề rộng lớn nhất (mép ngoài hai bánh 21,5–22 cm)
   double metersPerStep() const;
 };
 
@@ -84,7 +84,8 @@ struct LoopCfg {
 };
 
 struct LocalizationCfg {
-  double max_map_sigma = 0.30;     // m
+  double max_map_sigma = 0.30;     // m: vượt thì CẢNH BÁO
+  bool sigma_block = false;        // true: vượt max_map_sigma thì bỏ định vị / không cho goto (cách cũ)
   double drift_per_m = 0.05;       // m σ/√m quãng đường
   double drift_th_per_m_deg = 2.0;
   double chi2_gate = 11.34;        // 3 bậc tự do, 99%
@@ -93,12 +94,12 @@ struct LocalizationCfg {
 struct GridCfg {
   double resolution = 0.05;
   double center_tolerance = 0.05;
-  double margin = 0.5;
+  double margin = 0.8;
 };
 
 struct PlannerCfg {
   double edge_weight = 2.0;
-  double waypoint_spacing = 0.15;
+  double waypoint_spacing = 0.10;
   double max_snap = 1.0;
   // > 0: ô chỉ thuộc footprint (thân xe đã quét qua, ngoài center_layer) cũng đi được, chi phí ×(1 + footprint_cost).
   // Nối các đoạn quỹ đạo song song / lần lập bản đồ khác nhau mà trên ảnh nhìn liền nhau. 0 = tắt.
@@ -125,12 +126,20 @@ struct ControllerCfg {
   // Vật cản (siêu âm): giảm tốc theo khoảng trống phía trước, bị chặn -> quét, chờ, chạy lại A*
   double stop_dist = 0.20;         // m khoảng trống: v = 0 khi tiến (dừng DỨT KHOÁT, không bò dần tới 0)
   double slow_dist = 0.55;         // m: bắt đầu giảm tốc
+  double reblock_window_s = 15;    // s: vừa thoát "blocked" mà bị chặn lại trong chừng này -> không chờ, quét lại ngay
+  double stop_release = 0.06;      // m: đã dừng vì vật thì chỉ đi lại khi khoảng trống > stop_dist + đây (không lắc
+                                   // dừng / chạy sát vật)
   double slow_min_frac = 0.35;     // trong vùng chậm tốc độ giảm tuyến tính xuống còn v_max × đây, tới stop_dist thì 0
   double hold_block_s = 0.3;       // siêu âm giữ xe đứng lâu hơn -> coi như bị chặn
-  double scan_deg = 25;            // quét ±góc tại chỗ khi bị chặn (log-odds thấy rõ vật lệch bên nào)
-  double block_wait_s = 3.0;       // chờ vật tạm tự đi trước khi tìm đường khác
+  // Bị chặn: quét ±scan_deg, tìm đường; không có thì quét rộng thêm scan_step_deg (25 -> 50 -> 75 -> 100) và tìm
+  // lại; mỗi lần quét siêu âm thấy thêm chỗ trống / vật cản hai bên để A* có đường vòng
+  double scan_deg = 25;
+  double scan_step_deg = 25;
+  double scan_max_deg = 100;
+  double scan_w_frac = 0.8;        // tốc độ quay khi quét = w_max × đây
+  double block_wait_s = 3.0;       // chờ vật tạm tự đi trước khi tìm đường khác (chỉ lần quét đầu)
   double replan_retry_s = 2.0;
-  double max_block_s = 30.0;       // không có đường lâu hơn -> huỷ
+  double max_block_s = 60.0;       // không có đường lâu hơn -> huỷ
   double look_pause_s = 0.3;       // dừng sau khi xoay tại chỗ để siêu âm đo hướng mới
 };
 
@@ -143,7 +152,11 @@ struct SonarCfg {
   double gate_time = 0.3;          // s: xe đứng yên vẫn nhận số đo TRÚNG gần (≤ gate_hit_range) mỗi chừng này giây,
   double gate_hit_range = 0.8;     // để vật vừa chắn trước mặt xe được xác nhận nhanh (0 = tắt)
   double fresh_s = 0.5;            // số đo cũ hơn không dùng cho khoảng trống phía trước
-  double corridor = 0.15;          // m nửa bề rộng hành lang thân xe (thân 0,10 + dự phòng)
+  double corridor = 0.13;          // m nửa bề rộng hành lang thân xe (thân 0,11 + 2 cm)
+  // HC-SR04 hay mất vang khi vật rất gần / xiên / mềm: "không vang" ngay sau số đo gần (≤ near_hold_range, trong
+  // near_hold_s) coi như vật vẫn ở đó (khoảng trống, lập lại đường) và KHÔNG ghi "trống" vào lưới (không xoá vật vừa thấy)
+  double near_hold_s = 0.5;
+  double near_hold_range = 0.7;
 };
 
 // Bản đồ vật cản log-odds (kiểu EGO-Planner)
@@ -157,10 +170,23 @@ struct ObstacleCfg {
   double temp_tau = 25.0;          // s: lớp tạm quên dần
   double temp_window = 3.0;        // m nửa cạnh cửa sổ lớp tạm quanh xe
   bool static_layer = true;        // ghi lớp tĩnh khi tạo / mở rộng bản đồ
-  double inflate = 0.12;           // m phình ô vật cản (thân 0,10 + dự phòng). Lớn quá thì vật cản sát chỗ xe từng
-                                   // đi lấp mất hành lang đã đi (center_layer chỉ rộng ~15 cm)
+  double inflate = 0.13;           // m phình ô vật cản cho A* (thân 0,11 + 2 cm)
+  double block_radius = 0.10;      // m: đường đang đi coi là "bị chặn" khi qua gần ô vật cản hơn chừng này (nhỏ hơn
+                                   // inflate để đường A* vừa lập không tự báo bị chặn vì sai số rời rạc)
   double check_ahead = 1.0;        // m đường phía trước để kiểm tra bị chặn
+  // Đường vòng: ô siêu âm đã thấy TRỐNG (L < logit(free_p)) trong vùng lưới (margin quanh quỹ đạo) cũng đi được,
+  // chi phí như footprint. Nhờ vậy vật cản đặt ngay trên đường cũ vẫn có lối vòng qua chỗ chưa từng đi.
+  bool detour_free = true;
+  double free_p = 0.40;
+  double free_erode = 0.05;        // m: chỉ dùng phần lõi vùng biết là an toàn (trống ∪ đã đi) co lại chừng này
+  double replan_sonar_range = 0.8; // m: lập lại đường thì cộng thêm cung số đo siêu âm hiện tại ≤ chừng này làm vật cản
   double replan_start_snap = 0.30; // m: điểm đầu khi lập lại đường được dời tối đa
+  double replan_memory_s = 10.0;   // s: lập lại đường dùng mọi số đo trúng ≤ replan_sonar_range trong chừng này (cả lúc
+                                   // quét), không chỉ số đo hiện tại -> đường mới không cắt qua vật vừa thấy khi quét
+  double soft_margin = 0.10;       // m: ô cách vật cản < inflate + đây đi được nhưng đắt như footprint (A* giữ khoảng cách)
+  double early_replan_dist = 0.45; // m: vật cản trên đường còn xa hơn chừng này -> lập đường vòng ngay khi đang chạy
+                                   // (không dừng / quét / chờ); không có đường mới dừng như cũ. 0 = tắt
+  double early_replan_period = 1.0;// s giữa hai lần thử lập sớm
 };
 
 struct QualityCfg {

@@ -52,12 +52,14 @@ void IRAM_ATTR echoIsr(void *arg) {
   }
 }
 
-uint16_t median3(const uint16_t *h) {
-  uint16_t a = h[0], b = h[1], c = h[2];
-  if (a > b) std::swap(a, b);
-  if (b > c) std::swap(b, c);
-  if (a > b) std::swap(a, b);
-  return b;
+// Số đo có vang gần nhất trong 3 lần gần đây (NO_ECHO nếu không có). Không dùng trung vị: vật nằm ở mép chùm làm số
+// đo nhảy giữa vật (~12 cm) và tường phía sau (~1 m), trung vị bỏ mất vật -> xe không dừng / dừng rồi đi tiếp.
+uint16_t nearest3(const uint16_t *h) {
+  using Sonar::FAULT, Sonar::NO_ECHO;
+  uint16_t m = NO_ECHO;
+  for (int i = 0; i < 3; i++)
+    if (h[i] != NO_ECHO && h[i] != FAULT && (m == NO_ECHO || h[i] < m)) m = h[i];
+  return m;
 }
 
 void finish(int k, uint16_t mm, uint32_t tUs) {
@@ -76,6 +78,7 @@ namespace Sonar {
 
 int count() { return N; }
 uint16_t lastMm(int k) { return (k >= 0 && k < N) ? last[k] : FAULT; }
+uint16_t nearestMm(int k) { return (k >= 0 && k < N) ? nearest3(hist[k]) : FAULT; }
 
 void begin() {
   for (int k = 0; k < N; k++) {
@@ -168,14 +171,14 @@ void poll() {
   }
 }
 
-int blockingSensor(int dir) {
+int blockingSensor(int dir, uint16_t extra_mm) {
   const uint32_t ms = millis();
   for (int k = 0; k < N; k++) {
     const bool front = DEFS[k].yaw_deg > -90 && DEFS[k].yaw_deg < 90;
     if ((dir > 0) != front) continue;
     if (!DEFS[k].stop_mm || ms - lastMs[k] > SONAR_FRESH_MS) continue;
-    const uint16_t m = median3(hist[k]);
-    if (m != NO_ECHO && m != FAULT && m < DEFS[k].stop_mm) return k;
+    const uint16_t m = nearest3(hist[k]);
+    if (m != NO_ECHO && m < DEFS[k].stop_mm + extra_mm) return k;
   }
   return -1;
 }

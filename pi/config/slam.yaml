@@ -12,7 +12,7 @@ robot:
   wheel_base: 0.170        # m, TÂM BÁNH ĐẾN TÂM BÁNH: ĐO LẠI
   steps_per_rev: 200       # firmware: MOTOR_FULL_STEPS
   microsteps: 16           # firmware: MICROSTEP
-  body_radius: 0.10        # m, bán kính bao thân xe (rộng ~20 cm)
+  body_radius: 0.11        # m, nửa bề rộng lớn nhất: mép ngoài hai bánh 21,5–22 cm
 
 ekf:
   sigma_d_per_m: 0.02      # nhiễu quãng đường, σ² = k²·|d|
@@ -86,7 +86,8 @@ loop:
   loc_min_move: 0.10
 
 localization:
-  max_map_sigma: 0.30      # m: bất định hơn -> mất định vị, không cho goto
+  max_map_sigma: 0.30      # m: bất định hơn -> chỉ CẢNH BÁO trên web (goto vẫn chạy)
+  sigma_block: false       # true: vượt max_map_sigma thì bỏ định vị + không cho goto (cách cũ)
   drift_per_m: 0.05
   drift_th_per_m_deg: 2.0
   chi2_gate: 11.34
@@ -94,11 +95,11 @@ localization:
 grid:
   resolution: 0.05
   center_tolerance: 0.05
-  margin: 0.5
+  margin: 0.8              # m lưới phủ quanh quỹ đạo: chỗ cho đường vòng qua vùng siêu âm thấy trống
 
 planner:
   edge_weight: 2.0
-  waypoint_spacing: 0.15
+  waypoint_spacing: 0.10   # nhỏ: đoạn thẳng giữa waypoint không cắt góc sát vật cản
   max_snap: 1.0            # m: đích xa vùng đã đi hơn thì từ chối
   footprint_cost: 4.0      # >0: vùng thân xe đã quét (ngoài đường tâm) cũng đi được, đắt hơn ×(1+đây): nối các
                            # đoạn quỹ đạo song song / các lần lập bản đồ mà ảnh nhìn liền nhau. 0 = chỉ đường tâm
@@ -126,12 +127,17 @@ controller:
   # vật cản (siêu âm)
   stop_dist: 0.20          # m khoảng trống phía trước: v = 0 NGAY (firmware còn dừng khẩn riêng ở ~0,17 m)
   slow_dist: 0.55          # m: từ đây giảm tốc tuyến tính ...
+  stop_release: 0.06       # m: đã dừng vì vật thì chỉ đi lại khi khoảng trống > stop_dist + đây
   slow_min_frac: 0.35      # ... xuống còn v_max × đây, tới stop_dist thì dừng dứt khoát (không bò dần)
   hold_block_s: 0.3        # siêu âm giữ xe đứng lâu hơn -> trạng thái "bị chặn"
-  scan_deg: 25             # bị chặn: quét ±25° tại chỗ cho lưới log-odds thấy rõ vật
-  block_wait_s: 3.0        # chờ vật tạm tự đi rồi mới tìm đường khác
+  scan_deg: 25             # bị chặn: quét ±25° rồi tìm đường; không có thì quét ±50, ±75, ±100° (mỗi lần +25)
+  scan_step_deg: 25        # và tìm lại sau mỗi lần quét (siêu âm thấy thêm chỗ trống / vật hai bên)
+  scan_max_deg: 100
+  scan_w_frac: 0.8         # tốc độ quay khi quét = w_max × đây
+  block_wait_s: 3.0        # chờ vật tạm tự đi rồi mới tìm đường khác (lần quét đầu)
+  reblock_window_s: 15     # s: vừa đi tiếp / đường mới mà bị chặn lại trong chừng này -> không chờ, quét + tìm ngay
   replan_retry_s: 2.0
-  max_block_s: 30.0        # quá lâu không có đường -> huỷ goto
+  max_block_s: 60.0        # quá lâu không có đường -> huỷ goto
   look_pause_s: 0.3        # sau khi xoay tại chỗ dừng chút cho siêu âm đo hướng mới
 
 # Siêu âm: VỊ TRÍ / SỐ LƯỢNG CẢM BIẾN do ESP32 gửi (firmware/include/config.h, SONAR_SENSORS). Ở đây chỉ có
@@ -144,7 +150,9 @@ sonar:
   gate_time: 0.3           # s: đứng yên vẫn nhận số đo TRÚNG gần mỗi chừng này -> vật mới chắn được xác nhận nhanh
   gate_hit_range: 0.8      # m
   fresh_s: 0.5
-  corridor: 0.15           # m nửa bề rộng hành lang thân xe khi tính khoảng trống phía trước
+  corridor: 0.13           # m nửa bề rộng hành lang thân xe khi tính khoảng trống phía trước (0,11 + 2 cm)
+  near_hold_s: 0.5         # HC-SR04 mất vang khi vật rất gần / xiên: "không vang" ngay sau số đo ≤ near_hold_range
+  near_hold_range: 0.7     # coi như vật vẫn ở đó trong near_hold_s (không xoá vật cản, vẫn dừng)
 
 # Bản đồ vật cản log-odds (cách cập nhật của EGO-Planner, rút gọn cho siêu âm)
 obstacles:
@@ -162,10 +170,18 @@ obstacles:
   temp_tau: 25.0           # s: lớp tạm (lúc chạy) quên dần
   temp_window: 3.0         # m nửa cạnh vùng lớp tạm quanh xe
   static_layer: true       # khi tạo / mở rộng bản đồ: ghi lớp tĩnh (neo keyframe), lưu cùng bản đồ
-  inflate: 0.12            # m phình ô vật cản trước khi đưa cho A* (thân 0,10 + 2 cm). Lớn hơn thì vật cản sát
-                           # chỗ xe từng đi lấp mất hành lang đã đi -> "hai vùng tách rời"
+  inflate: 0.13            # m phình ô vật cản trước khi đưa cho A* (nửa thân 0,11 + 2 cm)
+  block_radius: 0.10       # m: đường đang đi "bị chặn" khi qua gần ô vật cản hơn chừng này (< inflate)
   check_ahead: 1.0         # m đường phía trước để kiểm tra "bị chặn"
+  detour_free: true        # ô siêu âm đã thấy TRỐNG cũng đi được (đường vòng ra ngoài vùng đã đi), đắt như footprint
+  free_p: 0.40             # ô "trống" khi xác suất có vật < đây (một lần đo trống là đủ)
+  free_erode: 0.05         # m co vùng an toàn (trống ∪ đã đi) trước khi dùng
+  replan_sonar_range: 0.8  # m: lập lại đường thì coi cung số đo siêu âm hiện tại ≤ chừng này là vật cản
   replan_start_snap: 0.30
+  replan_memory_s: 10.0    # s: lập lại đường dùng mọi số đo trúng gần trong chừng này (cả lúc quét)
+  soft_margin: 0.10        # m: A* tránh đi sát vật cản hơn inflate + đây khi có lối khác
+  early_replan_dist: 0.45  # m: vật cản trên đường còn xa hơn -> đổi sang đường vòng ngay, không dừng (0 = tắt)
+  early_replan_period: 1.0
 
 quality:                   # điều kiện để nút "Lưu bản đồ" bật (vẫn có "Lưu dù chưa đạt")
   min_keyframes: 10

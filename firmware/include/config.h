@@ -69,6 +69,8 @@
 #define SONAR_MAX_RANGE_MM  2000      // xa hơn coi như "không có vang"
 #define SONAR_GAP_US        5000      // nghỉ giữa 2 lần phát (chờ tiếng dội tắt, chống nhiễu chéo)
 #define SONAR_FRESH_MS      300       // số đo cũ hơn không dùng để dừng khẩn
+#define SONAR_RELEASE_MM    60        // đã dừng khẩn: chỉ nhả khi vật xa hơn ngưỡng + chừng này ...
+#define SONAR_RELEASE_MS    400       // ... liên tục chừng này ms (không dừng / chạy / dừng lặp lại sát vật)
 #define SONAR_SIDE_MS       200       // đang chạy: cảm biến KHÔNG nhìn về hướng chạy chỉ đo lại sau chừng này ms,
                                       // thời gian còn lại dành cho cảm biến phía trước mặt (đo dày hơn, dừng sớm hơn)
 #define SONAR_GEOM_PERIOD_MS 2000     // gửi lại bảng vị trí cảm biến
@@ -94,7 +96,9 @@
 
 // ---------------------------- VÒNG ĐIỀU KHIỂN -------------------------------
 #define LOOP_HZ            400
-#define COMP_TAU           0.5f
+// Bộ lọc bù: hằng thời gian càng dài càng tin gyro. MPU cao ~0,2 m trên trục: với 0,5 s gia tốc tiếp tuyến lọt vào góc
+// làm mất giảm chấn. 2 s (điều kiện lúc nhận dạng 09/12/2026). Bias gyro sai thì lệch bias × 2 s -> setup() chờ xe yên.
+#define COMP_TAU           2.0f
 #define COMP_ALPHA         (COMP_TAU / (COMP_TAU + 1.0f / LOOP_HZ))
 
 #define FALL_ANGLE_DEG     45.0f
@@ -110,12 +114,35 @@
 #define SPEED_FILTER_TAU   0.10f
 #define ACC_COMPENSATION   1
 
-#define ANGLE_KP           30.0f
+// NHẬN DẠNG 09/12/2026 (kích thích tổng sin 0,9–3 Hz trên lệnh tốc độ khi xe tự cân bằng, pin đầy):
+//   bánh bám lệnh (1,00∠1°); thân xe: a = (g + d·s − L·s²)·θ với L ≈ 0,10 m, d ≈ 1,2 (đẩy ngược ~ giảm chấn ÂM, có lẽ
+//   do động cơ bước đàn hồi / ma sát). d trừ thẳng vào Kd: bộ cũ (Kd 2) chỉ còn ~0,8 -> lắc 1,6–2,2 Hz, pin yếu (d lớn)
+//   thì lao đi. Bộ này: giảm chấn ≥ 0,5 khi d 1,05–1,35, còn 0,4 khi d 1,5, ổn tới d 1,8; L 0,08–0,14 m.
+//   Mô phỏng: tốc độ đạt 90 % sau ~0,7 s, vọt lố ~30 %, dừng gần như tại chỗ.
+// CỘNG HƯỞNG 15–17 Hz (bánh – rotor – khung): Kd 2,5 KHÔNG notch rung mạnh (bản 2.3). Dò trên xe (đổi Kd lúc chạy,
+// 09/12/2026): có notch, Kd 2,4 rung 4 °/s, Kd 2,8 rung 9–11, Kd 3,2 rung 17 -> CHỐT Kd 2,4 (mô hình vẫn ổn: Kd > d).
+// Kiểm tra: analyze_balance.py "RUNG gyro 8-30 Hz" < 8 °/s.
+#define NOTCH_HZ           16.0f    // lọc chặn lệnh gia tốc (Hz), 0 = tắt
+#define NOTCH_Q            2.0f     // chặn ~12–20 Hz
+// CHỐT 09/12/2026 theo tự tune trên xe (9 bộ, điểm 6,25 so với 6,82 của 16/2,4/4/3): Kd 2,8, Kp tốc độ 3.
+#define ANGLE_KP           16.0f
 #define ANGLE_KI           0.0f
-#define ANGLE_KD           2.0f
-#define SPEED_KP           6.0f
-#define SPEED_KI           3.0f
-#define ANGLE_OFFSET_DEG   0.0f
+#define ANGLE_KD           2.8f
+#define SPEED_KP           3.0f
+#define SPEED_KI           3.0f     // cũng là độ "cứng" giữ vị trí khi đứng yên (độ chúi / m trôi)
+// Trim: góc cân bằng thật (độ) tự học khi tốc độ đã bám lệnh. Lệnh đổi lớn / dừng thì tích phân tốc độ đặt lại về
+// trim chứ không về 0 (về 0 thì lệch điểm cân bằng 0,4° đã làm sai tốc độ ~4 cm/s và xe bò tới khi dừng).
+#define TRIM_TAU_S         2.0f
+#define TRIM_MAX_DEG       3.0f
+// Lệnh tiến/lùi đổi ít hơn chừng này (goto gửi 20 lần/s, đổi chút một) thì giữ nguyên tích phân
+#define CMD_RESET_DV       0.03f
+// Góc (đo bởi bộ lọc bù) mà xe thật sự cân bằng, lấy làm 0 (âm = chúi trước). Đo 09/12/2026: tắt nguồn động cơ,
+// cầm tay giữ xe đứng yên đúng điểm cân bằng 20 s -> gia tốc kế −3,45° (±0,5). Đo lúc xe tự cân bằng KHÔNG tin được:
+// xe lắc / rung làm gia tốc kế lệch vài độ (bản 2.3 rung 15 Hz lệch tới +2°). Sai lệch nhỏ còn lại (pin, dây, sàn
+// dốc) trim tự học (±TRIM_MAX_DEG).
+// Chỉnh lại: tắt nguồn động cơ, cầm xe đứng yên ở điểm cân bằng, xem "Góc chúi" trên web, cộng số đó vào đây.
+// Tự tune 09/12/2026 (góc trung bình khi xe tự đứng yên giữ vị trí): −3,40 -> −2,73.
+#define ANGLE_OFFSET_DEG   -2.73f
 
 // ------------------------- LỆNH CHẠY TỪ PI ----------------------------------
 // Giới hạn trên của lệnh VEL:<v>,<t> (Pi/web có thể gửi giá trị nhỏ hơn).
@@ -127,7 +154,7 @@
 #define CMD_TURN_SPEED     0.05f
 #define CMD_ROTATE_SPEED   0.06f
 // Đổi lệnh mượt để camera không bị giật (m/s^2)
-#define CMD_SPEED_SLEW     0.4f
+#define CMD_SPEED_SLEW     0.8f     // 0,4 làm lệnh đi tới / lùi đáp ứng chậm
 #define CMD_TURN_SLEW      0.4f
 // Pi gửi lệnh 10 lần/giây. Quá thời gian này không nghe gì -> tự dừng.
 #define CMD_TIMEOUT_MS     500
@@ -144,4 +171,4 @@
 // ------------------------------- SUY RA -------------------------------------
 #define STEPS_PER_REV      (MOTOR_FULL_STEPS * MICROSTEP)
 #define STEPS_PER_METER    (STEPS_PER_REV / (3.14159265f * WHEEL_DIAMETER_M))
-#define FW_VERSION         "iot-ck-2.2"   // 2.1: gói IMU 32 byte (+ pitch); 2.2: siêu âm (khung SONAR, SONAR_GEOM)
+#define FW_VERSION         "iot-ck-3.1"   // 2.1: gói IMU 32 byte (+ pitch); 2.2: siêu âm; 2.3: PID mới + trim + nhả dừng khẩn có trễ; 2.4: hạ Kd; 2.5: notch 16 Hz chống rung, offset −3,4, dừng khẩn theo số đo gần nhất (không trung vị); 2.7: PID từ nhận dạng có kích thích (16/2,8/4/3, τ 2, notch 16), chờ xe yên khi đo gyro; 2.9: chốt bộ 16/2,4/4/3; 3.0: thử tune lúc chạy / tự tune; 3.1: chốt 16/2,8/3/3, offset −2,73, bỏ chế độ tune

@@ -338,7 +338,7 @@ Dùng **Ceres Solver** (rà soát: thay GTSAM, xem 2.1). Cách làm theo ví d�
 
 - Pure pursuit trong frame `odom`, lookahead 0,25–0,35 m. Điểm lookahead đo **theo chiều dài đường** từ waypoint hiện tại, chỉ số waypoint chỉ tăng lần lượt (đã tới gần hoặc đã vượt qua theo hướng đoạn kế), để bám được đường có quay đầu / đi lại đoạn cũ mà không cắt tắt.
 - **Xoay tại chỗ trước (rà soát):** lệch hướng tới điểm lookahead > `rotate_in_place` (50°) thì `v = 0`, chỉ xoay. Xe cân bằng vừa chạy vừa bẻ lái gắt dễ mất thăng bằng, còn ảnh trần nhoè khi vừa xoay vừa chạy.
-- Giới hạn: `v_max` 0,15 m/s (mặc định, xe cân bằng nên chậm), `ω_max` 1,0 rad/s, giới hạn gia tốc để không làm xe mất thăng bằng. Firmware còn chặn thêm (`CMD_MAX_SPEED` 0,35 m/s, `CMD_MAX_TURN` 0,20 m/s, slew 0,4 m/s²).
+- Giới hạn: `v_max` 0,15 m/s (mặc định, xe cân bằng nên chậm), `ω_max` 1,0 rad/s, giới hạn gia tốc để không làm xe mất thăng bằng. Firmware còn chặn thêm (`CMD_MAX_SPEED` 0,35 m/s, `CMD_MAX_TURN` 0,20 m/s, slew 0,8 m/s²).
 - Đầu ra `(v, ω)` đổi sang `VEL:v,t` với `t = −ω·wheel_base/2` (M1).
 - Không tiến triển dọc đường đi trong `stuck_time` (8 s) thì dừng và báo (vướng vật / bánh kẹt).
 - Tới đích: dung sai vị trí 0,10 m, rồi xoay tại chỗ về `theta` đích (dung sai 10°).
