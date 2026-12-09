@@ -37,7 +37,8 @@ drive:                  # giới hạn lệnh (tay và goto); firmware còn ch�
 
 voice:                  # lệnh giọng nói từ Speech-control (ws://127.0.0.1:8080/ws/voice), robot/voice.py
   enable: true
-  v_max: 0.10           # m/s khi tiến/lùi theo giọng nói
+  v_max: 0.20           # m/s khi tiến/lùi theo giọng nói (≤ drive.max_speed)
+  stall_s: 60           # s không tiến triển mới huỷ lệnh ("kẹt")
   w_max: 0.8            # rad/s khi xoay (~46°/s)
   max_distance_m: 3.0   # một lệnh tiến/lùi tối đa
   max_angle_deg: 720

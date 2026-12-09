@@ -22,7 +22,7 @@ from typing import Callable, Optional
 
 @dataclass
 class VoiceCfg:
-    v_max: float = 0.10          # m/s
+    v_max: float = 0.20          # m/s (robotd còn chặn drive.max_speed)
     v_min: float = 0.03
     acc: float = 0.25            # m/s² (tăng tốc và hãm)
     w_max: float = 0.8           # rad/s
@@ -36,7 +36,7 @@ class VoiceCfg:
     queue_max: int = 5
     web_hold_s: float = 2.0      # web lái tay trong khoảng này -> giọng nói bị từ chối
     settle_s: float = 0.4        # nghỉ giữa hai lệnh
-    stall_s: float = 3.0         # không tiến triển trong khoảng này -> huỷ (kẹt?)
+    stall_s: float = 60.0        # không tiến triển trong khoảng này -> huỷ (kẹt?)
     lag_s: float = 0.15          # trễ đáp ứng của xe: dừng sớm theo vị trí dự đoán (đỡ vượt đích)
     turn_source: str = "gyro"    # gyro | wheels
 
