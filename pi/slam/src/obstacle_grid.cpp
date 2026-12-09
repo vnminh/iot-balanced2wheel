@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <opencv2/imgproc.hpp>
 
@@ -255,17 +256,17 @@ cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> 
   return m;
 }
 
-long long SessionObstacles::key(const Eigen::Vector2d &p) const {
+long long LocalObstacles::key(const Eigen::Vector2d &p) const {
   const long long i = (long long)std::floor(p.x() / res_), j = (long long)std::floor(p.y() / res_);
   return (i << 32) ^ (j & 0xffffffffLL);
 }
 
-Eigen::Vector2d SessionObstacles::center(long long k) const {
+Eigen::Vector2d LocalObstacles::center(long long k) const {
   const long long i = k >> 32, j = (long long)(int32_t)(k & 0xffffffffLL);
   return {(double(i) + 0.5) * res_, (double(j) + 0.5) * res_};
 }
 
-void SessionObstacles::add(const std::vector<Eigen::Vector2d> &pts, bool confirmed) {
+void LocalObstacles::add(const std::vector<Eigen::Vector2d> &pts, bool confirmed) {
   std::vector<long long> ks;
   for (const auto &p : pts) ks.push_back(key(p));
   std::sort(ks.begin(), ks.end());
@@ -280,12 +281,28 @@ void SessionObstacles::add(const std::vector<Eigen::Vector2d> &pts, bool confirm
   }
 }
 
-void SessionObstacles::eraseDisc(const Eigen::Vector2d &c, double r) {
-  for (auto it = cells_.begin(); it != cells_.end();)
-    it = (center(it->first) - c).norm() <= r ? cells_.erase(it) : std::next(it);
+void LocalObstacles::removeIf(const std::function<bool(const Eigen::Vector2d &)> &drop) {
+  bool changed = false;
+  for (auto it = cells_.begin(); it != cells_.end();) {
+    if (drop(center(it->first))) {
+      changed |= it->second.on;
+      it = cells_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (!changed) return;
   pts_.clear();
   for (const auto &kv : cells_)
     if (kv.second.on) pts_.push_back(center(kv.first));
+}
+
+void LocalObstacles::eraseDisc(const Eigen::Vector2d &c, double r) {
+  removeIf([&](const Eigen::Vector2d &p) { return (p - c).norm() <= r; });
+}
+
+void LocalObstacles::keepWithin(const Eigen::Vector2d &c, double r) {
+  removeIf([&](const Eigen::Vector2d &p) { return (p - c).norm() > r; });
 }
 
 cv::Mat obstacleCost(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate, double soft,

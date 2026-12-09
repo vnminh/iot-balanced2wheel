@@ -209,7 +209,8 @@ Config Config::load(const std::string &path) {
   get(ob, "replan_memory_s", c.obstacles.replan_memory_s);
   get(ob, "soft_margin", c.obstacles.soft_margin);
   get(ob, "soft_weight", c.obstacles.soft_weight);
-  get(ob, "session_min_hits", c.obstacles.session_min_hits);
+  get(ob, "local_radius", c.obstacles.local_radius);
+  get(ob, "local_min_hits", c.obstacles.local_min_hits);
   get(ob, "early_replan_dist", c.obstacles.early_replan_dist);
   get(ob, "early_replan_period", c.obstacles.early_replan_period);
 

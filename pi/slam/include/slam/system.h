@@ -154,7 +154,7 @@ private:
   std::vector<Eigen::Vector2d> sonarHitsMap(double max_d, bool narrow, double memory_s) const;
   // early = lập sớm khi đang chạy (vật còn xa): hỏng thì im lặng, không báo controller
   bool replanFromHere(bool early = false, double blocked_at = -1);
-  const std::vector<Eigen::Vector2d> &obstaclePointsMap();   // tĩnh + tạm + phiên (frame map), cache 0,2 s
+  const std::vector<Eigen::Vector2d> &obstaclePointsMap();   // tĩnh + local (đã gồm lớp tạm), frame map, cache 0,2 s
   double pathBlockedNow(const Pose2 &robot_map);   // m dọc đường tới chỗ bị chặn, < 0 = không chặn
   void emitObstacles();
   int currentLeg() const;
@@ -293,7 +293,7 @@ private:
   TraversedGrid grid_;
   int grid_version_ = 0, graph_version_ = 0;
   StaticObstacles static_;      // lớp tĩnh, frame map (neo keyframe)
-  SessionObstacles sess_;       // vật cản của phiên goto / mission hiện tại (frame map), giữ cố định tới phiên sau
+  LocalObstacles local_;        // local map vật cản (frame map): giữ khi còn cách xe ≤ local_radius
   int last_kf_id_ = -1;
   std::vector<double> h_samples_;
   double loaded_height_ = 0;

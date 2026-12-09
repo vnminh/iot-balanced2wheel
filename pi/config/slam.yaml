@@ -181,8 +181,9 @@ obstacles:
   replan_memory_s: 10.0    # s: lập lại đường dùng mọi số đo trúng gần trong chừng này (cả lúc quét)
   soft_margin: 0.05        # m: cách vật inflate..inflate+đây thì đắt dần (kiểu SUPER): bám sát vật nhưng có khe hở
   soft_weight: 2.0         # ... ×(1 + đây·(1 − vượt/soft_margin)²) ngay mép vùng cấm
-  session_min_hits: 2      # vật cản PHIÊN (goto/mission): mọi điểm siêu âm thấy (giữa chùm, ≤ replan_sonar_range) giữ
-                           # cố định tới goto/mission sau; ô cần ≥ chừng này số đo trúng
+  local_radius: 2.0        # local map: điểm siêu âm đã thấy (giữa chùm, ≤ replan_sonar_range) giữ cố định khi còn cách
+                           # xe ≤ đây (m), xa hơn thì quên. Không tự quên theo thời gian, không bị "xoá trống"
+  local_min_hits: 2        # ô cần ≥ chừng này số đo trúng (lọc số đo lạc)
   early_replan_dist: 0.45  # m: vật cản trên đường còn xa hơn -> đổi sang đường vòng ngay, không dừng (0 = tắt)
   early_replan_period: 1.0
 

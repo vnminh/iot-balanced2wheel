@@ -73,7 +73,7 @@ SlamSystem::SlamSystem(const Config &cfg, const Options &opt, Emit emit)
       lop_(LogOddsParams::from(cfg.obstacles)),
       temp_(cfg.obstacles.resolution, cfg.obstacles.temp_tau),
       static_(cfg.obstacles.resolution),
-      sess_(cfg.obstacles.resolution, cfg.obstacles.session_min_hits) {
+      local_(cfg.obstacles.resolution, cfg.obstacles.local_min_hits) {
   if (!opt_.shm_dir.empty()) {
     std::error_code ec;
     fs::create_directories(opt_.shm_dir, ec);
@@ -550,9 +550,6 @@ void SlamSystem::startRoute(const std::vector<Eigen::Vector2d> &goals, std::opti
     g = grid_;
     start = T_map_odom_ * ekf_.pose();
   }
-  // Phiên mới (goto / mission của người dùng): quên vật cản phiên trước, từ đây mọi vật thấy được giữ cố định
-  sess_.clear();
-  obst_cache_t_ = -1e9;
   Route rt;
   std::string why;
   int bad = 0;
@@ -735,7 +732,7 @@ void SlamSystem::onSonarGeom(const uint8_t *d, size_t n) {
 }
 
 void SlamSystem::onSonar(const SonarRecord &r) {
-  if (temp_reset_.exchange(false)) temp_.clear(), recent_hits_.clear();
+  if (temp_reset_.exchange(false)) temp_.clear(), recent_hits_.clear(), local_.clear(), obst_cache_t_ = -1e9;
   if (!cfg_.sonar.enable || r.idx >= sonar_geom_.sensors.size()) return;
   SonarLast &sl = sonar_last_[r.idx];
   const bool near_held = r.t - sl.near_t <= cfg_.sonar.near_hold_s && sl.near_mm <= cfg_.sonar.near_hold_range * 1000;
@@ -758,7 +755,7 @@ void SlamSystem::onSonar(const SonarRecord &r) {
     const double keep = std::max(cfg_.obstacles.replan_memory_s, cfg_.sonar.fresh_s);
     while (!recent_hits_.empty() && (r.t - recent_hits_.front().t > keep || recent_hits_.size() > 3000))
       recent_hits_.pop_front();
-    if (ctrl_.active()) {   // vật cản phiên: phần giữa chùm (±half/3), giữ tới goto / mission sau
+    {   // local map: phần giữa chùm (±half/3), giữ tới khi xe đi xa
       Pose2 mo;
       {
         std::lock_guard<std::mutex> lk(m_);
@@ -771,9 +768,9 @@ void SlamSystem::onSonar(const SonarRecord &r) {
         const double a = -half + 2 * half * i / 4;
         pts.push_back(sp * Eigen::Vector2d(dd * std::cos(a), dd * std::sin(a)));
       }
-      const size_t n0 = sess_.points().size();
-      sess_.add(pts);
-      if (sess_.points().size() != n0) obst_cache_t_ = -1e9;
+      const size_t n0 = local_.points().size();
+      local_.add(pts);
+      if (local_.points().size() != n0) obst_cache_t_ = -1e9;
     }
   }
   // Cổng: số đo khi cảm biến đứng yên lặp lại đúng một cung, không độc lập -> chỉ nhận khi đã dời / xoay
@@ -854,13 +851,14 @@ size_t SlamSystem::staticObsCount() const {
 const std::vector<Eigen::Vector2d> &SlamSystem::obstaclePointsMap() {
   if (t_ - obst_cache_t_ < 0.2) return obst_cache_;
   obst_cache_ = obstaclesStatic();
-  const auto tmp = obstaclesTemp();
-  if (ctrl_.active()) {
-    sess_.add(tmp, true);   // ô lớp tạm đã xác nhận: giữ cả phiên (lớp tạm tự quên / bị xoá trống)
-  } else {
-    obst_cache_.insert(obst_cache_.end(), tmp.begin(), tmp.end());
+  local_.add(obstaclesTemp(), true);   // ô lớp tạm đã xác nhận: giữ trong local map (lớp tạm tự quên / bị xoá trống)
+  Eigen::Vector2d robot;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    robot = (T_map_odom_ * ekf_.pose()).t();
   }
-  obst_cache_.insert(obst_cache_.end(), sess_.points().begin(), sess_.points().end());
+  local_.keepWithin(robot, cfg_.obstacles.local_radius);   // xa xe hơn bán kính local: quên
+  obst_cache_.insert(obst_cache_.end(), local_.points().begin(), local_.points().end());
   obst_cache_t_ = t_;
   return obst_cache_;
 }
@@ -882,9 +880,9 @@ double SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
 
 void SlamSystem::emitObstacles() {
   last_obst_emit_t_ = t_;
+  obstaclePointsMap();   // cập nhật local map (thêm ô lớp tạm, quên ô xa)
   const auto st = obstaclesStatic();
-  auto tp = obstaclesTemp();
-  tp.insert(tp.end(), sess_.points().begin(), sess_.points().end());   // web vẽ chung với lớp tạm
+  const auto &tp = local_.points();   // web vẽ ở lớp "tạm"
   if (st.empty() && tp.empty() && !obst_emitted_nonempty_) return;
   obst_emitted_nonempty_ = !(st.empty() && tp.empty());
   auto arr = [](const std::vector<Eigen::Vector2d> &v) {
@@ -977,14 +975,14 @@ void SlamSystem::command(const std::string &line) {
       mo = T_map_odom_;
     }
     temp_.eraseDisc(mo.inverse() * Eigen::Vector2d(x, y), r, lop_.lmin);
-    sess_.eraseDisc({x, y}, r);
+    local_.eraseDisc({x, y}, r);
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã tẩy vật cản quanh (" + jnum(x, 2) + ", " + jnum(y, 2) + ")");
   } else if (cmd == "obst_clear_temp") {
     temp_.clear();
     recent_hits_.clear();
-    sess_.clear();
+    local_.clear();
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã xoá vật cản tạm");

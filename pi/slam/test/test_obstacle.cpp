@@ -377,8 +377,8 @@ TEST(Replan, SoftCostKeepsGapFromObstacle) {
   EXPECT_LT(minDist(soft.path, o), 0.15 + 0.10 + 0.05);             // nhưng vẫn bám sát vật, không vòng xa
 }
 
-TEST(SessionObstacles, KeepsEverythingSeenUntilCleared) {
-  SessionObstacles s(0.05, 2);
+TEST(LocalObstacles, KeepsSeenPointsUntilFarAway) {
+  LocalObstacles s(0.05, 2);
   s.add({{1.0, 0.0}, {1.01, 0.01}});   // một số đo, hai điểm cùng ô: chỉ cộng 1
   EXPECT_TRUE(s.points().empty());     // số đo lạc: chưa thành vật cản
   s.add({{1.0, 0.0}});
@@ -394,13 +394,16 @@ TEST(SessionObstacles, KeepsEverythingSeenUntilCleared) {
   EXPECT_NEAR(s.points()[2].y(), -0.675, 1e-9);
   s.eraseDisc({1.0, 0.5}, 0.1);        // công cụ Xoá vật cản
   EXPECT_EQ(s.points().size(), 2u);
-  s.clear();                           // goto / mission mới
+  s.keepWithin({1.0, 0.0}, 0.5);       // xe ở (1, 0), local 0,5 m: quên ô (−0,3, −0,7)
+  ASSERT_EQ(s.points().size(), 1u);
+  EXPECT_NEAR(s.points()[0].x(), 1.025, 1e-9);
+  s.keepWithin({5.0, 0.0}, 0.5);       // xe đi xa: quên hết
   EXPECT_TRUE(s.points().empty());
 }
 
 TEST(Replan, RemembersBothSidesOfWideObstacle) {
   // Bãi đã đi 3 × 2 m, vật dài chắn ngang (y −0,6..0,6) ở x = 1,5. Lần 1 chỉ thấy nửa trái -> đường vòng sang phải;
-  // lần 2 thấy nửa phải. Có bộ nhớ phiên thì đường mới vòng qua mép NGOÀI cả hai nửa, không quay lại đúng chỗ cũ.
+  // lần 2 thấy nửa phải. Local map còn nhớ nửa trái thì đường mới vòng qua mép NGOÀI cả hai nửa, không quay lại đúng chỗ cũ.
   std::vector<std::vector<Eigen::Vector2d>> segs;
   for (double y = -1.0; y <= 1.0 + 1e-9; y += 0.1) segs.push_back({{0, y}, {3, y}});
   TraversedGrid tg;
@@ -409,14 +412,14 @@ TEST(Replan, RemembersBothSidesOfWideObstacle) {
   std::vector<Eigen::Vector2d> left, right;
   for (double y = 0.0; y <= 0.6 + 1e-9; y += 0.05) left.emplace_back(1.5, y);
   for (double y = -0.6; y < 0.0; y += 0.05) right.emplace_back(1.5, y);
-  SessionObstacles s(0.05, 1);
+  LocalObstacles s(0.05, 1);
   s.add(left);
   const PlanResult r1 = planPath(replanGrid(tg, true, s.points(), 0.15, 0.05, 2.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(r1.ok);
   double ymin = 1e9;
   for (const auto &q : r1.path) ymin = std::min(ymin, q.y());
   EXPECT_LT(ymin, -0.1);   // vòng sang phải (phía chưa thấy)
-  s.add(right);            // đi sang phải gặp nửa còn lại: nửa trái VẪN còn trong bộ nhớ
+  s.add(right);            // đi sang phải gặp nửa còn lại: nửa trái VẪN còn trong local map (cách xe < 2 m)
   const PlanResult r2 = planPath(replanGrid(tg, true, s.points(), 0.15, 0.05, 2.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(r2.ok);
   for (const auto &q : r2.path) EXPECT_GT(std::fabs(q.y()) > 0.6 ? 1.0 : std::fabs(q.x() - 1.5), 0.149);
