@@ -255,6 +255,39 @@ cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> 
   return m;
 }
 
+long long SessionObstacles::key(const Eigen::Vector2d &p) const {
+  const long long i = (long long)std::floor(p.x() / res_), j = (long long)std::floor(p.y() / res_);
+  return (i << 32) ^ (j & 0xffffffffLL);
+}
+
+Eigen::Vector2d SessionObstacles::center(long long k) const {
+  const long long i = k >> 32, j = (long long)(int32_t)(k & 0xffffffffLL);
+  return {(double(i) + 0.5) * res_, (double(j) + 0.5) * res_};
+}
+
+void SessionObstacles::add(const std::vector<Eigen::Vector2d> &pts, bool confirmed) {
+  std::vector<long long> ks;
+  for (const auto &p : pts) ks.push_back(key(p));
+  std::sort(ks.begin(), ks.end());
+  ks.erase(std::unique(ks.begin(), ks.end()), ks.end());
+  for (long long k : ks) {
+    Cell &c = cells_[k];
+    c.n += confirmed ? min_hits_ : 1;
+    if (!c.on && c.n >= min_hits_) {
+      c.on = true;
+      pts_.push_back(center(k));
+    }
+  }
+}
+
+void SessionObstacles::eraseDisc(const Eigen::Vector2d &c, double r) {
+  for (auto it = cells_.begin(); it != cells_.end();)
+    it = (center(it->first) - c).norm() <= r ? cells_.erase(it) : std::next(it);
+  pts_.clear();
+  for (const auto &kv : cells_)
+    if (kv.second.on) pts_.push_back(center(kv.first));
+}
+
 cv::Mat obstacleCost(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate, double soft,
                      double weight) {
   cv::Mat c(std::max(g.ny, 1), std::max(g.nx, 1), CV_32F, cv::Scalar(1.0f));

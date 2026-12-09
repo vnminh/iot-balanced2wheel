@@ -90,6 +90,32 @@ private:
 
 // Mặt nạ cấm (CV_8U, 255 = cấm) cùng lưới với g: các điểm vật cản (map) phình đĩa bán kính inflate
 cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate);
+
+// Vật cản của PHIÊN goto / mission (kiểu SUPER): mọi điểm đã thấy được giữ cố định tới phiên sau, không quên / không
+// bị "xoá trống". Ô (cạnh res) thành vật cản khi được cộng đủ min_hits (một số đo cộng 1 mỗi ô, ô đã xác nhận cộng
+// thẳng min_hits). Tránh: thấy phần trái của vật -> vòng phải -> quên phần trái -> vòng lại trái...
+class SessionObstacles {
+public:
+  explicit SessionObstacles(double res = 0.05, int min_hits = 2) : res_(res), min_hits_(std::max(1, min_hits)) {}
+  void configure(double res, int min_hits) { res_ = res, min_hits_ = std::max(1, min_hits), clear(); }
+  // Các điểm của MỘT số đo (mỗi ô chỉ cộng một lần dù nhiều điểm rơi vào); confirmed: ô xác nhận luôn
+  void add(const std::vector<Eigen::Vector2d> &pts, bool confirmed = false);
+  void clear() { cells_.clear(), pts_.clear(); }
+  void eraseDisc(const Eigen::Vector2d &c, double r);
+  const std::vector<Eigen::Vector2d> &points() const { return pts_; }   // tâm ô đã thành vật cản
+
+private:
+  struct Cell {
+    int n = 0;
+    bool on = false;
+  };
+  long long key(const Eigen::Vector2d &p) const;
+  Eigen::Vector2d center(long long k) const;
+  double res_;
+  int min_hits_;
+  std::unordered_map<long long, Cell> cells_;
+  std::vector<Eigen::Vector2d> pts_;
+};
 // Hệ số chi phí gần vật cản (CV_32F, cùng lưới g): d = khoảng cách tới điểm vật gần nhất,
 // d ∈ [inflate, inflate + soft) -> 1 + weight·(1 − (d − inflate)/soft)², còn lại 1 (ô d < inflate do obstacleMask chặn)
 cv::Mat obstacleCost(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate, double soft,

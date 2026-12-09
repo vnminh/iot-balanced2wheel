@@ -180,12 +180,13 @@ struct ObstacleCfg {
   double check_ahead = 1.0;        // m đường phía trước để kiểm tra bị chặn
   double replan_sonar_range = 0.8; // m: lập lại đường thì cộng thêm cung số đo siêu âm hiện tại ≤ chừng này làm vật cản
   double replan_start_snap = 0.30; // m: điểm đầu khi lập lại đường được dời tối đa
-  double replan_memory_s = 10.0;   // s: lập lại đường dùng mọi số đo trúng ≤ replan_sonar_range trong chừng này (cả lúc
-                                   // quét), không chỉ số đo hiện tại -> đường mới không cắt qua vật vừa thấy khi quét
+  double replan_memory_s = 10.0;   // s: lập lại đường cộng thêm số đo trúng ≤ replan_sonar_range trong chừng này
+                                   // (phần giữa chùm); vật cản cả phiên nằm ở SessionObstacles
   // Chi phí gần vật (kiểu ESDF như SUPER): ô cách vật d ∈ [inflate, inflate + soft_margin) đắt
   // ×(1 + soft_weight·(1 − (d − inflate)/soft_margin)²) -> đường đi bám sát vật nhưng có khe hở, không chạm vùng cấm
-  double soft_margin = 0.10;
-  double soft_weight = 3.0;
+  double soft_margin = 0.05;
+  double soft_weight = 2.0;
+  int session_min_hits = 2;        // vật cản phiên: ô cần ≥ chừng này số đo trúng (lọc số đo lạc)
   double early_replan_dist = 0.45; // m: vật cản trên đường còn xa hơn chừng này -> lập đường vòng ngay khi đang chạy
                                    // (không dừng / quét / chờ); không có đường mới dừng như cũ. 0 = tắt
   double early_replan_period = 1.0;// s giữa hai lần thử lập sớm

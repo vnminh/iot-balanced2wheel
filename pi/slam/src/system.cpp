@@ -72,7 +72,8 @@ SlamSystem::SlamSystem(const Config &cfg, const Options &opt, Emit emit)
       ctrl_(cfg.controller),
       lop_(LogOddsParams::from(cfg.obstacles)),
       temp_(cfg.obstacles.resolution, cfg.obstacles.temp_tau),
-      static_(cfg.obstacles.resolution) {
+      static_(cfg.obstacles.resolution),
+      sess_(cfg.obstacles.resolution, cfg.obstacles.session_min_hits) {
   if (!opt_.shm_dir.empty()) {
     std::error_code ec;
     fs::create_directories(opt_.shm_dir, ec);
@@ -549,6 +550,9 @@ void SlamSystem::startRoute(const std::vector<Eigen::Vector2d> &goals, std::opti
     g = grid_;
     start = T_map_odom_ * ekf_.pose();
   }
+  // Phiên mới (goto / mission của người dùng): quên vật cản phiên trước, từ đây mọi vật thấy được giữ cố định
+  sess_.clear();
+  obst_cache_t_ = -1e9;
   Route rt;
   std::string why;
   int bad = 0;
@@ -660,15 +664,14 @@ bool SlamSystem::replanFromHere(bool early, double blocked_at) {
   Route rt;
   std::string why;
   int bad = 0;
-  // Cộng các cung siêu âm trúng gần vừa thấy (vật vừa chặn có thể chưa đủ log-odds để thành ô vật cản: không cộng
-  // thì A* trả lại đúng đường cũ, xe lại bị chặn tại chỗ). Lần lượt nới: mọi số đo trong replan_memory_s (cả lúc
-  // quét) cả chùm -> chỉ phần giữa chùm (chùm rộng hay "thấy" cả tường hai bên làm lấp lối hẹp) -> chỉ số đo hiện tại.
+  // Vật cản = vật cản phiên (mọi điểm đã thấy từ đầu goto / mission, không quên) + lớp tạm + các cung trúng gần vừa
+  // thấy (phần giữa chùm; vật vừa chặn có thể chưa đủ 2 lần đo). Không có đường thì thử lại chỉ với số đo hiện tại.
   const double sr = cfg_.obstacles.replan_sonar_range, mem = std::max(cfg_.obstacles.replan_memory_s, 0.0);
   const double now_s = cfg_.sonar.fresh_s;
   const struct {
     bool narrow;
     double memory;
-  } tries[] = {{false, mem}, {true, mem}, {true, now_s}};
+  } tries[] = {{true, mem}, {true, now_s}};   // chỉ phần giữa chùm (cả chùm ±15° làm vật phình to, đi vòng xa)
   bool ok = false;
   for (const auto &tr : tries) {
     std::string w;
@@ -755,6 +758,23 @@ void SlamSystem::onSonar(const SonarRecord &r) {
     const double keep = std::max(cfg_.obstacles.replan_memory_s, cfg_.sonar.fresh_s);
     while (!recent_hits_.empty() && (r.t - recent_hits_.front().t > keep || recent_hits_.size() > 3000))
       recent_hits_.pop_front();
+    if (ctrl_.active()) {   // vật cản phiên: phần giữa chùm (±half/3), giữ tới goto / mission sau
+      Pose2 mo;
+      {
+        std::lock_guard<std::mutex> lk(m_);
+        mo = T_map_odom_;
+      }
+      const Pose2 sp = mo * sensor;
+      const double dd = r.mm / 1000.0, half = ss.half / 3;
+      std::vector<Eigen::Vector2d> pts;
+      for (int i = 0; i < 5; i++) {
+        const double a = -half + 2 * half * i / 4;
+        pts.push_back(sp * Eigen::Vector2d(dd * std::cos(a), dd * std::sin(a)));
+      }
+      const size_t n0 = sess_.points().size();
+      sess_.add(pts);
+      if (sess_.points().size() != n0) obst_cache_t_ = -1e9;
+    }
   }
   // Cổng: số đo khi cảm biến đứng yên lặp lại đúng một cung, không độc lập -> chỉ nhận khi đã dời / xoay
   // Ngoại lệ: số đo TRÚNG gần khi đứng yên vẫn nhận, thưa theo gate_time (vật vừa chắn trước mặt xe đang dừng)
@@ -835,7 +855,12 @@ const std::vector<Eigen::Vector2d> &SlamSystem::obstaclePointsMap() {
   if (t_ - obst_cache_t_ < 0.2) return obst_cache_;
   obst_cache_ = obstaclesStatic();
   const auto tmp = obstaclesTemp();
-  obst_cache_.insert(obst_cache_.end(), tmp.begin(), tmp.end());
+  if (ctrl_.active()) {
+    sess_.add(tmp, true);   // ô lớp tạm đã xác nhận: giữ cả phiên (lớp tạm tự quên / bị xoá trống)
+  } else {
+    obst_cache_.insert(obst_cache_.end(), tmp.begin(), tmp.end());
+  }
+  obst_cache_.insert(obst_cache_.end(), sess_.points().begin(), sess_.points().end());
   obst_cache_t_ = t_;
   return obst_cache_;
 }
@@ -858,7 +883,8 @@ double SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
 void SlamSystem::emitObstacles() {
   last_obst_emit_t_ = t_;
   const auto st = obstaclesStatic();
-  const auto tp = obstaclesTemp();
+  auto tp = obstaclesTemp();
+  tp.insert(tp.end(), sess_.points().begin(), sess_.points().end());   // web vẽ chung với lớp tạm
   if (st.empty() && tp.empty() && !obst_emitted_nonempty_) return;
   obst_emitted_nonempty_ = !(st.empty() && tp.empty());
   auto arr = [](const std::vector<Eigen::Vector2d> &v) {
@@ -951,12 +977,14 @@ void SlamSystem::command(const std::string &line) {
       mo = T_map_odom_;
     }
     temp_.eraseDisc(mo.inverse() * Eigen::Vector2d(x, y), r, lop_.lmin);
+    sess_.eraseDisc({x, y}, r);
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã tẩy vật cản quanh (" + jnum(x, 2) + ", " + jnum(y, 2) + ")");
   } else if (cmd == "obst_clear_temp") {
     temp_.clear();
     recent_hits_.clear();
+    sess_.clear();
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã xoá vật cản tạm");
