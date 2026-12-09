@@ -90,6 +90,10 @@ private:
 
 // Mặt nạ cấm (CV_8U, 255 = cấm) cùng lưới với g: các điểm vật cản (map) phình đĩa bán kính inflate
 cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate);
+// Hệ số chi phí gần vật cản (CV_32F, cùng lưới g): d = khoảng cách tới điểm vật gần nhất,
+// d ∈ [inflate, inflate + soft) -> 1 + weight·(1 − (d − inflate)/soft)², còn lại 1 (ô d < inflate do obstacleMask chặn)
+cv::Mat obstacleCost(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate, double soft,
+                     double weight);
 
 // Đường (polyline từ vị trí xe) có điểm vật cản nào cách < r không; bỏ điểm nằm sau xe trên đoạn đầu.
 // end_is_goal: điểm cuối là đích cuối -> vật nằm SAU đích (vd địa điểm sát tường) không tính.

@@ -255,6 +255,30 @@ cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> 
   return m;
 }
 
+cv::Mat obstacleCost(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate, double soft,
+                     double weight) {
+  cv::Mat c(std::max(g.ny, 1), std::max(g.nx, 1), CV_32F, cv::Scalar(1.0f));
+  if (g.empty() || pts.empty() || soft <= 0 || weight <= 0) return c;
+  cv::Mat freem(c.size(), CV_8U, cv::Scalar(255));   // 0 = ô có điểm vật cản
+  bool any = false;
+  for (const auto &p : pts) {
+    int i, j;
+    if (g.toCell(p, i, j)) freem.at<uchar>(j, i) = 0, any = true;
+  }
+  if (!any) return c;
+  cv::Mat d;
+  cv::distanceTransform(freem, d, cv::DIST_L2, cv::DIST_MASK_PRECISE);
+  for (int j = 0; j < c.rows; j++) {
+    const float *dr = d.ptr<float>(j);
+    float *cr = c.ptr<float>(j);
+    for (int i = 0; i < c.cols; i++) {
+      const double u = 1.0 - (dr[i] * g.res - inflate) / soft;
+      if (u > 0) cr[i] = float(1.0 + weight * std::min(u, 1.0) * std::min(u, 1.0));
+    }
+  }
+  return c;
+}
+
 double pathBlockedAt(const std::vector<Eigen::Vector2d> &poly, const std::vector<Eigen::Vector2d> &pts, double r,
                      bool end_is_goal) {
   if (poly.size() < 2 || pts.empty()) return -1;

@@ -32,16 +32,17 @@ PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const 
     return r;
   }
   const bool use_fp = cfg.footprint_cost > 0 && !g.footprint.empty() && g.footprint.size() == g.center.size();
-  const bool use_ex = cfg.explore_cost > 0 && !g.explore.empty() && g.explore.size() == g.center.size();
-  // 0 = chặn, 1 = center (đi bình thường), 2 = chỉ footprint (đắt), 3 = dải thăm dò chưa đi (rất đắt)
+  const bool use_un = !g.unknown.empty() && g.unknown.size() == g.center.size();
+  const bool use_cost = !g.cost.empty() && g.cost.size() == g.center.size() && g.cost.type() == CV_32F;
+  // 0 = chặn, 1 = center (đi bình thường), 2 = chỉ footprint (đắt), 3 = chưa biết (khi lập lại đường, đắt)
   auto kind = [&](int i, int j) -> int {
     if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return 0;
     if (g.center.at<uchar>(j, i)) return 1;
     if (use_fp && g.footprint.at<uchar>(j, i)) return 2;
-    if (use_ex && g.explore.at<uchar>(j, i)) return 3;
+    if (use_un && g.unknown.at<uchar>(j, i)) return 3;
     return 0;
   };
-  // Dời điểm đầu / đích: ưu tiên ô đã đi (footprint tính xa thêm 1 ô, dải thăm dò thêm 5 ô)
+  // Dời điểm đầu / đích: ưu tiên ô đã đi (footprint tính xa thêm 1 ô, ô chưa biết thêm 5 ô)
   auto snap_pen = [&](int k) { return k == 2 ? g.res : k == 3 ? 5 * g.res : 0.0; };
   auto pass = [&](int i, int j) { return kind(i, j) != 0; };
   // Ô đi được gần nhất (ưu tiên vùng đã đi, xem snap_pen), lọc thêm bằng ok(i, j)
@@ -147,9 +148,12 @@ PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const 
       const int ni = ci + DI[k], nj = cj + DJ[k];
       const int n = idx(ni, nj);
       if (closed[n]) continue;
+      // center: phạt gần mép đường tâm; footprint / chưa biết: hệ số cố định; nhân thêm chi phí gần vật cản
       const int kn = kind(ni, nj);
-      const double fp = kn == 2 ? 1.0 + cfg.footprint_cost : kn == 3 ? 1.0 + cfg.explore_cost : 1.0;
-      const double step = (k < 4 ? 1.0 : M_SQRT2) * g.res * (1.0 + cfg.edge_weight * penalty(ni, nj)) * fp;
+      const double f = kn == 1 ? 1.0 + cfg.edge_weight * penalty(ni, nj)
+                     : kn == 2 ? 1.0 + cfg.footprint_cost
+                               : 1.0 + cfg.unknown_cost;
+      const double step = (k < 4 ? 1.0 : M_SQRT2) * g.res * f * (use_cost ? g.cost.at<float>(nj, ni) : 1.0f);
       if (cost[cur] + step < cost[n]) {
         cost[n] = cost[cur] + step;
         parent[n] = cur;

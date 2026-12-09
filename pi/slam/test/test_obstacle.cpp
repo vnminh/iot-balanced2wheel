@@ -323,87 +323,56 @@ TEST(ControllerBlocked, ReblockSoonAfterReplanSkipsWait) {
   EXPECT_TRUE(s.c.waitingForClear(s.t));
 }
 
-// ------------------------------------------------------------------ dải thăm dò + kẹt
+
+// ------------------------------------------------------------------ lập lại đường: ô chưa biết + chi phí gần vật
 namespace {
-// Như SlamSystem::planRoute: thêm dải thăm dò rồi chặn ô vật cản (đã phình) ở mọi lớp
-TraversedGrid withObstacle(TraversedGrid g, double band, const std::vector<Eigen::Vector2d> &obst) {
-  g.addExploreBand(band);
-  const cv::Mat m = obstacleMask(g, obst, 0.13);
-  g.center = g.center.clone(), g.footprint = g.footprint.clone(), g.explore = g.explore.clone();
-  g.center.setTo(0, m), g.footprint.setTo(0, m), g.explore.setTo(0, m);
+// Như SlamSystem::planRoute khi lập lại đường: ô chưa biết đi được, chặn trong inflate, đắt dần thêm soft
+TraversedGrid replanGrid(TraversedGrid g, bool unknown, const std::vector<Eigen::Vector2d> &obst, double inflate,
+                         double soft, double weight) {
+  if (unknown) g.addUnknown(1.0);
+  const cv::Mat m = obstacleMask(g, obst, inflate);
+  for (cv::Mat *l : {&g.center, &g.footprint, &g.unknown})
+    if (!l->empty()) *l = l->clone(), l->setTo(0, m);
+  g.cost = obstacleCost(g, obst, inflate, soft, weight);
   return g;
+}
+double minDist(const std::vector<Eigen::Vector2d> &path, const Eigen::Vector2d &o) {
+  double d = 1e9;
+  for (const auto &q : path) d = std::min(d, (q - o).norm());
+  return d;
 }
 }  // namespace
 
-TEST(Explore, StraightCorridorDetoursThroughBand) {
-  // Chỉ một đường thẳng đã đi, vật cản chắn giữa: không có lối trong vùng đã đi -> vòng qua dải thăm dò
+TEST(Replan, UnknownCellsOpenDetourAroundObstacle) {
+  // Chỉ một đường thẳng đã đi, vật cản chắn giữa
   TraversedGrid tg;
   tg.build({{{0, 0}, {3, 0}}}, 0.05, 0.11, 0.05, 0.3);
   PlannerCfg pc;
-  EXPECT_FALSE(planPath(withObstacle(tg, 0, {{1.5, 0.0}}), {0, 0}, {3, 0}, pc, 0.05, 0.3).ok);
-  const PlanResult r = planPath(withObstacle(tg, pc.explore_band, {{1.5, 0.0}}), {0, 0}, {3, 0}, pc, 0.05, 0.3);
+  const Eigen::Vector2d o(1.5, 0);
+  // Lập đường thường (chỉ vùng đã đi): không có lối
+  EXPECT_FALSE(planPath(replanGrid(tg, false, {o}, 0.15, 0.10, 3.0), {0, 0}, {3, 0}, pc, 0.05, 0.3).ok);
+  // Lập lại đường: đi vòng qua ô chưa biết, không vào vùng cấm, bám gần vật (không vòng xa)
+  const PlanResult r = planPath(replanGrid(tg, true, {o}, 0.15, 0.10, 3.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(r.ok) << r.why;
-  EXPECT_LT(r.length, 4.0);
-  double off = 0;
-  for (const auto &q : r.path) {
-    EXPECT_GT((q - Eigen::Vector2d(1.5, 0)).norm(), 0.13);
-    off = std::max(off, std::fabs(q.y()));
-  }
-  EXPECT_GT(off, 0.12);                 // ra ngoài vùng đã đi (thân 0,11 m) để vòng
-  EXPECT_LE(off, pc.explore_band + 0.2);
+  const double d = minDist(r.path, o);
+  EXPECT_GE(d, 0.15);
+  EXPECT_LT(d, 0.40);
+  EXPECT_LT(r.length, 3.8);
 }
 
-TEST(Explore, PrefersKnownLoopOverShortcut) {
-  // Vòng chữ nhật 3 × 1 m đã đi, chắn cạnh dưới: đường vòng đã biết (~5 m) rẻ hơn lấn ra vùng chưa đi
+TEST(Replan, SoftCostKeepsGapFromObstacle) {
+  // Bãi trống đã đi (nhiều đường song song) + vật ở giữa: có chi phí gần vật thì đường cách vật xa hơn mép vùng cấm
+  std::vector<std::vector<Eigen::Vector2d>> segs;
+  for (double y = -1.0; y <= 1.0 + 1e-9; y += 0.1) segs.push_back({{0, y}, {3, y}});
   TraversedGrid tg;
-  tg.build({{{0, 0}, {3, 0}, {3, 1}, {0, 1}, {0, 0}}}, 0.05, 0.11, 0.05, 0.3);
+  tg.build(segs, 0.05, 0.11, 0.05, 0.3);
   PlannerCfg pc;
-  const TraversedGrid g = withObstacle(tg, pc.explore_band, {{1.5, 0.0}});
-  const PlanResult r = planPath(g, {0, 0}, {3, 0}, pc, 0.05, 0.3);
-  ASSERT_TRUE(r.ok) << r.why;
-  EXPECT_GT(r.length, 4.5);
-  int ex = 0;
-  for (const auto &q : r.path) {
-    int i, j;
-    ASSERT_TRUE(g.toCell(q, i, j));
-    ex += !g.center.at<uchar>(j, i) && !g.footprint.at<uchar>(j, i);
-  }
-  EXPECT_EQ(ex, 0);   // không ô nào ngoài vùng đã đi
-  // Đường vòng đã biết quá dài (vòng 3 × 12 m) -> chấp nhận lấn ra dải thăm dò
-  TraversedGrid big;
-  big.build({{{0, 0}, {3, 0}, {3, 12}, {0, 12}, {0, 0}}}, 0.05, 0.11, 0.05, 0.3);
-  const PlanResult r2 = planPath(withObstacle(big, pc.explore_band, {{1.5, 0.0}}), {0, 0}, {3, 0}, pc, 0.05, 0.3);
-  ASSERT_TRUE(r2.ok) << r2.why;
-  EXPECT_LT(r2.length, 4.0);
-}
-
-TEST(ControllerBlocked, StuckBecomesBumpObstacle) {
-  ControllerCfg cfg;
-  Controller c(cfg);
-  std::vector<Eigen::Vector2d> wps;
-  for (int k = 1; k <= 20; k++) wps.emplace_back(0.15 * k, 0);
-  c.start(wps, std::nullopt, 0);
-  ControlInput in;
-  in.localized = in.balancing = true;
-  Pose2 p, bp;
-  double t = 0;
-  // Đi bình thường: không báo kẹt
-  for (; t < 6; t += 0.05) {
-    in.t = t, in.odom = p;
-    const ControlOutput o = c.tick(in, 0.05);
-    p = Pose2(p.x + o.v * 0.05, p.y, p.th);
-  }
-  EXPECT_EQ(c.state(), "following");
-  EXPECT_FALSE(c.takeBump(bp));
-  // Vướng vật (siêu âm không thấy): lệnh tiến nhưng xe đứng yên -> blocked trong ~2 cửa sổ, báo vật cản ảo một lần
-  const double t_hit = t;
-  for (; t < t_hit + 2 * cfg.bump_window + 0.5 && c.state() != "blocked"; t += 0.05) {
-    in.t = t, in.odom = p;
-    c.tick(in, 0.05);
-  }
-  EXPECT_EQ(c.state(), "blocked");
-  EXPECT_NE(c.blockCause().find("Kẹt"), std::string::npos);
-  ASSERT_TRUE(c.takeBump(bp));
-  EXPECT_NEAR(bp.x, p.x, 1e-9);
-  EXPECT_FALSE(c.takeBump(bp));
+  pc.edge_weight = 0;
+  const Eigen::Vector2d o(1.5, 0);
+  const PlanResult hard = planPath(replanGrid(tg, false, {o}, 0.15, 0.10, 0.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
+  const PlanResult soft = planPath(replanGrid(tg, false, {o}, 0.15, 0.10, 3.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
+  ASSERT_TRUE(hard.ok && soft.ok);
+  EXPECT_GE(minDist(hard.path, o), 0.15);
+  EXPECT_GT(minDist(soft.path, o), minDist(hard.path, o) + 0.02);   // có khe hở thêm
+  EXPECT_LT(minDist(soft.path, o), 0.15 + 0.10 + 0.05);             // nhưng vẫn bám sát vật, không vòng xa
 }

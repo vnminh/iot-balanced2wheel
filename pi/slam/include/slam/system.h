@@ -148,14 +148,12 @@ private:
   // lỗi. extra: điểm vật cản thêm (frame map), vd cung số đo siêu âm hiện tại khi lập lại đường
   bool planRoute(const TraversedGrid &g0, const Pose2 &start, const std::vector<Eigen::Vector2d> &goals,
                  double start_snap, Route &r, std::string &why, int &bad_leg,
-                 const std::vector<Eigen::Vector2d> &extra = {});
+                 const std::vector<Eigen::Vector2d> &extra = {}, bool allow_unknown = false);
   // Cung số đo siêu âm còn mới, có vang, ≤ max_d (frame map). narrow: chỉ phần giữa chùm
   // Cung số đo trúng ≤ max_d trong memory_s giây gần nhất (frame map); narrow: chỉ phần giữa chùm (1/3)
   std::vector<Eigen::Vector2d> sonarHitsMap(double max_d, bool narrow, double memory_s) const;
   // early = lập sớm khi đang chạy (vật còn xa): hỏng thì im lặng, không báo controller
   bool replanFromHere(bool early = false, double blocked_at = -1);
-  std::vector<Eigen::Vector2d> obstaclesBump();   // vật cản ảo do kẹt (frame map), bỏ cái quá bump_ttl
-  void addBump(const Pose2 &robot_map);
   const std::vector<Eigen::Vector2d> &obstaclePointsMap();   // tĩnh + tạm (frame map), cache 0,2 s
   double pathBlockedNow(const Pose2 &robot_map);   // m dọc đường tới chỗ bị chặn, < 0 = không chặn
   void emitObstacles();
@@ -271,11 +269,6 @@ private:
   std::atomic<bool> temp_reset_{false};
   double last_prune_t_ = -1e9, last_obst_emit_t_ = -1e9, obst_cache_t_ = -1e9;
   std::vector<Eigen::Vector2d> obst_cache_;
-  struct Bump {
-    Eigen::Vector2d p;
-    double t;
-  };
-  std::vector<Bump> bumps_;   // vật cản ảo khi kẹt (siêu âm không thấy), frame map
   bool obst_emitted_nonempty_ = false;
   std::atomic<bool> rel_reset_{false};
 

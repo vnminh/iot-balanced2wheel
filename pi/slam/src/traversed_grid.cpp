@@ -75,10 +75,9 @@ bool TraversedGrid::toCell(const Eigen::Vector2d &p, int &i, int &j) const {
 
 size_t TraversedGrid::freeCells() const { return empty() ? 0 : size_t(cv::countNonZero(center)); }
 
-void TraversedGrid::addExploreBand(double band) {
-  explore.release();
-  if (empty() || band <= 0) return;
-  const int B = int(std::ceil(band / res)), P = B + 1;
+void TraversedGrid::addUnknown(double pad) {
+  if (empty()) return;
+  const int P = std::max(0, int(std::ceil(pad / res)));
   const bool has_fp = !footprint.empty() && footprint.size() == center.size();
   cv::Mat c, f;
   cv::copyMakeBorder(center, c, P, P, P, P, cv::BORDER_CONSTANT, 0);
@@ -86,7 +85,8 @@ void TraversedGrid::addExploreBand(double band) {
   else f = c.clone();
   center = c, footprint = f;
   ox -= P * res, oy -= P * res, nx += 2 * P, ny += 2 * P;
-  cv::dilate(center | footprint, explore, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * B + 1, 2 * B + 1)));
+  unknown = cv::Mat(ny, nx, CV_8U, cv::Scalar(255));
+  cost.release();
 }
 
 bool TraversedGrid::saveMapServer(const std::string &dir) const {

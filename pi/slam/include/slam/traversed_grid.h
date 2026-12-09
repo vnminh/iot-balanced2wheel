@@ -17,9 +17,10 @@ public:
   double res = 0.05, ox = 0, oy = 0;   // ô (0,0) có góc dưới-trái ở (ox, oy)
   int nx = 0, ny = 0;                  // số cột (theo x), số hàng (theo y)
   cv::Mat center, footprint;           // CV_8U ny×nx, 255 = trống, 0 = chặn
-  // Dải thăm dò (chỉ cho planner, không lưu): ô chưa đi nhưng cách vùng đã đi ≤ band. A* đi được nhưng rất đắt ->
-  // chỉ dùng khi vùng đã đi không có lối hợp lý (vòng qua vật cản ngay trên đường cũ). Rỗng = tắt.
-  cv::Mat explore;
+  // Chỉ cho planner (không lưu):
+  //   unknown: 255 = ô chưa biết cũng đi được (lập lại đường khi gặp vật cản). Rỗng = chỉ đi vùng đã đi.
+  //   cost   : CV_32F ≥ 1, nhân vào chi phí ô (gần vật cản thì đắt). Rỗng = 1.
+  cv::Mat unknown, cost;
 
   // segments: các đoạn quỹ đạo liên tục trong frame map
   void build(const std::vector<std::vector<Eigen::Vector2d>> &segments, double resolution, double body_radius,
@@ -29,8 +30,8 @@ public:
   Eigen::Vector2d cellCenter(int i, int j) const { return {ox + (i + 0.5) * res, oy + (j + 0.5) * res}; }
   bool free(int i, int j) const { return i >= 0 && j >= 0 && i < nx && j < ny && center.at<uchar>(j, i); }
   size_t freeCells() const;
-  // Nới lưới thêm band (+1 ô) mỗi phía rồi tạo explore = (center ∪ footprint) nở ra band. band ≤ 0: xoá explore.
-  void addExploreBand(double band);
+  // Nới lưới thêm pad (m) mỗi phía, mọi ô (kể cả chưa đi) thành unknown = đi được
+  void addUnknown(double pad);
 
   // Ghi grid.png + grid.yaml (center) và grid_footprint.png theo định dạng ROS map_server
   bool saveMapServer(const std::string &dir) const;

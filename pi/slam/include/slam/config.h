@@ -104,11 +104,10 @@ struct PlannerCfg {
   // > 0: ô chỉ thuộc footprint (thân xe đã quét qua, ngoài center_layer) cũng đi được, chi phí ×(1 + footprint_cost).
   // Nối các đoạn quỹ đạo song song / lần lập bản đồ khác nhau mà trên ảnh nhìn liền nhau. 0 = tắt.
   double footprint_cost = 4.0;
-  // Dải thăm dò: ô CHƯA đi cách vùng đã đi ≤ explore_band (m) cũng đi được, chi phí ×(1 + explore_cost). Chi phí cao
-  // -> A* ưu tiên chắc vùng đã đi, chỉ lấn ra ngoài khi đường đã biết dài hơn nhiều (vd vật cản chắn đường cũ).
-  // Không dựa vào siêu âm "thấy trống". explore_band = 0: tắt.
-  double explore_band = 0.40;
-  double explore_cost = 6.0;
+  // Lập lại đường khi gặp vật cản: ô CHƯA biết (trong lưới nới thêm unknown_pad m) cũng đi được, chi phí
+  // ×(1 + unknown_cost). Lập đường bình thường chỉ đi vùng đã đi.
+  double unknown_cost = 4.0;
+  double unknown_pad = 1.0;
 };
 
 struct ControllerCfg {
@@ -125,11 +124,6 @@ struct ControllerCfg {
   double k_v_goal = 0.8;
   double stuck_time = 8.0;
   double progress_min = 0.05;
-  // Kẹt -> vật cản siêu âm không thấy: đang bám đường, sau mỗi bump_window giây nếu lệnh tiến cộng dồn ≥ bump_min_cmd
-  // mà xe (pose map) chỉ dời < bump_ratio × chừng đó -> "blocked" + báo vật cản ảo trước mũi xe. bump_window = 0: tắt
-  double bump_window = 3.0;
-  double bump_min_cmd = 0.12;
-  double bump_ratio = 0.3;
   double mcu_timeout = 0.2;
   double max_pitch_deg = 20;
   double max_pitch_rate = 3.0;
@@ -180,7 +174,7 @@ struct ObstacleCfg {
   double temp_tau = 25.0;          // s: lớp tạm quên dần
   double temp_window = 3.0;        // m nửa cạnh cửa sổ lớp tạm quanh xe
   bool static_layer = false;       // ghi / dùng lớp tĩnh (siêu âm vào bản đồ). Tắt: siêu âm chỉ để tránh vật lúc chạy
-  double inflate = 0.13;           // m phình ô vật cản cho A* (thân 0,11 + 2 cm)
+  double inflate = 0.15;           // m: A* không cho tâm xe gần vật hơn (thân 0,11 + 4 cm khe hở)
   double block_radius = 0.10;      // m: đường đang đi coi là "bị chặn" khi qua gần ô vật cản hơn chừng này (nhỏ hơn
                                    // inflate để đường A* vừa lập không tự báo bị chặn vì sai số rời rạc)
   double check_ahead = 1.0;        // m đường phía trước để kiểm tra bị chặn
@@ -188,14 +182,13 @@ struct ObstacleCfg {
   double replan_start_snap = 0.30; // m: điểm đầu khi lập lại đường được dời tối đa
   double replan_memory_s = 10.0;   // s: lập lại đường dùng mọi số đo trúng ≤ replan_sonar_range trong chừng này (cả lúc
                                    // quét), không chỉ số đo hiện tại -> đường mới không cắt qua vật vừa thấy khi quét
-  double soft_margin = 0.10;       // m: ô cách vật cản < inflate + đây đi được nhưng đắt như footprint (A* giữ khoảng cách)
+  // Chi phí gần vật (kiểu ESDF như SUPER): ô cách vật d ∈ [inflate, inflate + soft_margin) đắt
+  // ×(1 + soft_weight·(1 − (d − inflate)/soft_margin)²) -> đường đi bám sát vật nhưng có khe hở, không chạm vùng cấm
+  double soft_margin = 0.10;
+  double soft_weight = 3.0;
   double early_replan_dist = 0.45; // m: vật cản trên đường còn xa hơn chừng này -> lập đường vòng ngay khi đang chạy
                                    // (không dừng / quét / chờ); không có đường mới dừng như cũ. 0 = tắt
   double early_replan_period = 1.0;// s giữa hai lần thử lập sớm
-  // Vật cản "va chạm" (controller báo kẹt: lệnh tiến mà xe không đi): đặt vật cản ảo trước mũi xe
-  double bump_ahead = 0.05;        // m tính từ mép thân (body_radius + đây)
-  double bump_halfwidth = 0.08;    // m nửa bề ngang (3 điểm: giữa và hai bên)
-  double bump_ttl = 180.0;         // s rồi tự quên (xoá sớm bằng công cụ Xoá vật cản / Xoá vật cản tạm)
 };
 
 struct QualityCfg {

@@ -71,13 +71,6 @@ public:
   int scanPhase() const { return scan_phase_; }
   double nextReplanIn(double t) const { return state_ == "blocked" ? std::max(0.0, replan_due_ - t) : 0; }
   const std::string &blockCause() const { return blk_cause_; }
-  // Kẹt (lệnh tiến mà xe không đi): true một lần, kèm pose map lúc kẹt -> SlamSystem đặt vật cản ảo trước mũi xe
-  bool takeBump(Pose2 &robot_map) {
-    if (!bump_) return false;
-    bump_ = false;
-    robot_map = bump_pose_;
-    return true;
-  }
 
 private:
   ControllerCfg cfg_;
@@ -99,11 +92,6 @@ private:
   bool rescan_ = false;
   bool replan_req_ = false;
   std::string blk_cause_;
-  // kẹt
-  double bump_t0_ = -1, bump_cmd_ = 0;
-  Eigen::Vector2d bump_p0_{0, 0};
-  bool bump_ = false;
-  Pose2 bump_pose_;
 };
 
 }  // namespace slam
