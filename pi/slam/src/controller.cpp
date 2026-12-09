@@ -31,6 +31,8 @@ void Controller::start(const std::vector<Eigen::Vector2d> &wps, std::optional<do
   scan_phase_ = 0;
   sonar_latch_ = false;
   blk_cause_.clear();
+  bump_t0_ = -1;
+  bump_ = false;
 }
 
 void Controller::enterBlocked(const ControlInput &in, const std::string &cause) {
@@ -90,7 +92,7 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
 
   // --- An toàn (bắt buộc) ---
   std::string why;
-  char buf[96];
+  char buf[160];
   if (!in.balancing)
     why = "Xe không còn cân bằng";
   else if (in.mcu_age > c.mcu_timeout)
@@ -290,6 +292,29 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
   v_ += std::clamp(v - v_, -dv, dv);
   w_ += std::clamp(w - w_, -dw, dw);
   if (v_ > sonar_cap) v_ = sonar_cap;   // vật cản phía trước: hạ tốc độ ngay (firmware tự hãm bằng vòng cân bằng)
+
+  // Kẹt: lệnh tiến cộng dồn đủ lớn mà xe (pose map, có hiệu chỉnh ảnh) gần như không dời -> vật cản siêu âm không
+  // thấy (thấp / mỏng / mềm / xiên) hoặc bánh vướng: dừng như bị chặn, SlamSystem đặt vật cản ảo rồi tìm đường khác
+  if (c.bump_window > 0 && state_ == "following") {
+    const Pose2 pm = in.T_map_odom * in.odom;
+    if (bump_t0_ < 0) bump_t0_ = in.t, bump_p0_ = pm.t(), bump_cmd_ = 0;
+    bump_cmd_ += std::max(0.0, v_) * dt;
+    if (in.t - bump_t0_ >= c.bump_window) {
+      const double moved = (pm.t() - bump_p0_).norm();
+      if (bump_cmd_ >= c.bump_min_cmd && moved < c.bump_ratio * bump_cmd_) {
+        std::snprintf(buf, sizeof buf, "Kẹt: lệnh tiến %.0f cm mà xe chỉ đi %.0f cm (vật siêu âm không thấy?)",
+                      bump_cmd_ * 100, moved * 100);
+        bump_ = true;
+        bump_pose_ = pm;
+        enterBlocked(in, buf);
+        out.active = true;
+        return out;
+      }
+      bump_t0_ = in.t, bump_p0_ = pm.t(), bump_cmd_ = 0;
+    }
+  } else {
+    bump_t0_ = -1;
+  }
   out.v = v_;
   out.w = w_;
   out.active = true;

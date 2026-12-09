@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 namespace slam {
 
@@ -73,6 +74,20 @@ bool TraversedGrid::toCell(const Eigen::Vector2d &p, int &i, int &j) const {
 }
 
 size_t TraversedGrid::freeCells() const { return empty() ? 0 : size_t(cv::countNonZero(center)); }
+
+void TraversedGrid::addExploreBand(double band) {
+  explore.release();
+  if (empty() || band <= 0) return;
+  const int B = int(std::ceil(band / res)), P = B + 1;
+  const bool has_fp = !footprint.empty() && footprint.size() == center.size();
+  cv::Mat c, f;
+  cv::copyMakeBorder(center, c, P, P, P, P, cv::BORDER_CONSTANT, 0);
+  if (has_fp) cv::copyMakeBorder(footprint, f, P, P, P, P, cv::BORDER_CONSTANT, 0);
+  else f = c.clone();
+  center = c, footprint = f;
+  ox -= P * res, oy -= P * res, nx += 2 * P, ny += 2 * P;
+  cv::dilate(center | footprint, explore, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * B + 1, 2 * B + 1)));
+}
 
 bool TraversedGrid::saveMapServer(const std::string &dir) const {
   if (empty()) return false;

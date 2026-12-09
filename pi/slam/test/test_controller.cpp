@@ -57,6 +57,7 @@ TEST(Controller, UTurnAndMissionStops) {
 
 TEST(Controller, SafetyAborts) {
   ControllerCfg cfg;
+  cfg.bump_window = 0;   // kiểm tra lớp cuối "không tiến triển"; phát hiện kẹt -> vật cản ảo thử ở test_obstacle
   Controller c(cfg);
   c.start(line({0, 0}, {1, 0}), std::nullopt, 0);
   ControlInput in;

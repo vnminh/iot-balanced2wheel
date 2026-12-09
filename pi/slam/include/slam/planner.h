@@ -1,6 +1,7 @@
 #pragma once
-// M9: A* 8 hướng trên center_layer (+ footprint với chi phí cao nếu footprint_cost > 0).
-// Chi phí = độ dài × (1 + edge_weight × phạt gần mép) × (1 + footprint_cost nếu ô chỉ thuộc footprint).
+// M9: A* 8 hướng trên center_layer (+ footprint với chi phí cao nếu footprint_cost > 0, + dải thăm dò g.explore
+// với chi phí rất cao nếu explore_cost > 0).
+// Chi phí = độ dài × (1 + edge_weight × phạt gần mép) × (1 + footprint_cost | explore_cost theo loại ô).
 // Đích được dời về ô đi được GẦN NHẤT MÀ NỐI ĐƯỢC VỚI XE (không dời vào một mẩu vùng tách rời).
 #include <Eigen/Core>
 #include <string>

@@ -460,6 +460,8 @@ void SlamSystem::controlTick(double dt) {
   in.path_blocked = blk_at >= 0;
   const std::string prev_state = ctrl_.state();
   cmd_ = ctrl_.tick(in, dt);
+  Pose2 bump_at;
+  if (ctrl_.takeBump(bump_at)) addBump(bump_at);
   if (ctrl_.state() == "blocked" && prev_state != "blocked")
     event("warn", ctrl_.blockCause() + ": dừng, quét ±" + jnum(ctrl_.scanAmpDeg(), 0) + "°" +
                       (ctrl_.waitingForClear(t_) ? ", chờ " + jnum(cfg_.controller.block_wait_s, 0) + " s"
@@ -573,27 +575,6 @@ void SlamSystem::startRoute(const std::vector<Eigen::Vector2d> &goals, std::opti
   event("info", msg);
 }
 
-cv::Mat SlamSystem::sonarFreeMask(const TraversedGrid &g) const {
-  cv::Mat m = cv::Mat::zeros(std::max(g.ny, 1), std::max(g.nx, 1), CV_8U);
-  if (g.empty()) return m;
-  const double pf = std::clamp(cfg_.obstacles.free_p, 0.01, 0.49), lfree = std::log(pf / (1 - pf));
-  std::vector<Eigen::Vector2d> pts;
-  Pose2 mo;
-  {
-    std::lock_guard<std::mutex> lk(m_);
-    pts = static_.freeCells(lfree);
-    mo = T_map_odom_;
-  }
-  for (const auto &p : temp_.freeCells(t_, lfree)) pts.push_back(mo * p);
-  for (const auto &p : pts) {
-    int i, j;
-    if (g.toCell(p, i, j)) m.at<uchar>(j, i) = 255;
-  }
-  // lấp kẽ hở giữa các tia
-  cv::morphologyEx(m, m, cv::MORPH_CLOSE, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3)));
-  return m;
-}
-
 std::vector<Eigen::Vector2d> SlamSystem::sonarHitsMap(double max_d, bool narrow, double memory_s) const {
   std::vector<Eigen::Vector2d> out;
   Pose2 mo;
@@ -616,26 +597,10 @@ std::vector<Eigen::Vector2d> SlamSystem::sonarHitsMap(double max_d, bool narrow,
 bool SlamSystem::planRoute(const TraversedGrid &g_in, const Pose2 &start, const std::vector<Eigen::Vector2d> &goals,
                            double start_snap, Route &r, std::string &why, int &bad_leg,
                            const std::vector<Eigen::Vector2d> &extra) {
-  // Vùng đi được = (vùng đã đi ∪ vùng siêu âm thấy trống) trừ ô vật cản (tĩnh + tạm + extra) đã phình
+  // Vùng đi được = vùng đã đi (+ dải thăm dò đắt quanh nó) trừ ô vật cản (tạm + va chạm + extra) đã phình.
+  // Siêu âm KHÔNG mở thêm vùng đi được (không tin "thấy trống"), chỉ thêm vật cản.
   TraversedGrid g0 = g_in;
-  const bool detour = cfg_.obstacles.detour_free && cfg_.planner.footprint_cost > 0 && !g0.empty();
-  if (detour) {
-    // nới lưới thêm 0,3 m mỗi phía (bản đồ cũ lưu với margin nhỏ) để có chỗ cho đường vòng
-    const int P = int(std::ceil(0.3 / g0.res));
-    cv::copyMakeBorder(g_in.center, g0.center, P, P, P, P, cv::BORDER_CONSTANT, 0);
-    if (!g_in.footprint.empty() && g_in.footprint.size() == g_in.center.size())
-      cv::copyMakeBorder(g_in.footprint, g0.footprint, P, P, P, P, cv::BORDER_CONSTANT, 0);
-    else
-      g0.footprint = g0.center.clone();
-    g0.ox -= P * g0.res, g0.oy -= P * g0.res, g0.nx += 2 * P, g0.ny += 2 * P;
-    // ô trống theo siêu âm, chỉ phần lõi của vùng biết là an toàn (trống ∪ đã đi) -> thêm vào footprint (đi được,
-    // đắt ×(1 + footprint_cost) nên A* chỉ ra ngoài vùng đã đi khi cần vòng qua vật cản)
-    const cv::Mat fr = sonarFreeMask(g0);
-    cv::Mat safe = fr | g0.footprint | g0.center;
-    const int E = int(std::lround(cfg_.obstacles.free_erode / g0.res));
-    if (E > 0) cv::erode(safe, safe, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * E + 1, 2 * E + 1)));
-    g0.footprint = g0.footprint | (fr & safe);
-  }
+  g0.addExploreBand(cfg_.planner.explore_band);
   TraversedGrid g = g0;
   std::vector<Eigen::Vector2d> obst = obstaclePointsMap();
   obst.insert(obst.end(), extra.begin(), extra.end());
@@ -646,12 +611,16 @@ bool SlamSystem::planRoute(const TraversedGrid &g_in, const Pose2 &start, const 
     if (!g0.footprint.empty() && g0.footprint.size() == m.size()) {
       g.footprint = g0.footprint.clone();
       // Vành mềm quanh vật cản: vẫn đi được (thành ô footprint, đắt) -> A* chỉ đi sát vật khi không có lối rộng hơn
-      if (detour && cfg_.obstacles.soft_margin > 0) {
+      if (cfg_.planner.footprint_cost > 0 && cfg_.obstacles.soft_margin > 0) {
         const cv::Mat soft = obstacleMask(g, obst, cfg_.obstacles.inflate + cfg_.obstacles.soft_margin);
         g.footprint |= g.center;
         g.center.setTo(0, soft);
       }
       g.footprint.setTo(0, m);
+    }
+    if (!g0.explore.empty() && g0.explore.size() == m.size()) {
+      g.explore = g0.explore.clone();
+      g.explore.setTo(0, m);
     }
     g.center.setTo(0, m);
   }
@@ -848,8 +817,29 @@ double SlamSystem::clearFront() const {
 }
 
 std::vector<Eigen::Vector2d> SlamSystem::obstaclesStatic() const {
+  if (!cfg_.obstacles.static_layer) return {};   // siêu âm không vào bản đồ: bỏ cả lớp tĩnh của bản đồ cũ
   std::lock_guard<std::mutex> lk(m_);
   return static_.occupied(lop_.locc);
+}
+
+std::vector<Eigen::Vector2d> SlamSystem::obstaclesBump() {
+  const double ttl = cfg_.obstacles.bump_ttl;
+  bumps_.erase(std::remove_if(bumps_.begin(), bumps_.end(), [&](const Bump &b) { return t_ - b.t > ttl; }),
+               bumps_.end());
+  std::vector<Eigen::Vector2d> out;
+  for (const auto &b : bumps_) out.push_back(b.p);
+  return out;
+}
+
+void SlamSystem::addBump(const Pose2 &robot_map) {
+  const ObstacleCfg &oc = cfg_.obstacles;
+  const Eigen::Vector2d dir(std::cos(robot_map.th), std::sin(robot_map.th)), nrm(-dir.y(), dir.x());
+  const Eigen::Vector2d c = robot_map.t() + (cfg_.robot.body_radius + oc.bump_ahead) * dir;
+  for (double s : {-1.0, 0.0, 1.0}) bumps_.push_back({c + s * oc.bump_halfwidth * nrm, t_});
+  obst_cache_t_ = -1e9;
+  last_obst_emit_t_ = -1e9;
+  event("warn", "Đặt vật cản ảo tại (" + jnum(c.x(), 2) + ", " + jnum(c.y(), 2) +
+                    ") vì xe kẹt (siêu âm không thấy vật), quên sau " + jnum(oc.bump_ttl, 0) + " s");
 }
 
 std::vector<Eigen::Vector2d> SlamSystem::obstaclesTemp() const {
@@ -873,6 +863,8 @@ const std::vector<Eigen::Vector2d> &SlamSystem::obstaclePointsMap() {
   obst_cache_ = obstaclesStatic();
   const auto tmp = obstaclesTemp();
   obst_cache_.insert(obst_cache_.end(), tmp.begin(), tmp.end());
+  const auto bp = obstaclesBump();
+  obst_cache_.insert(obst_cache_.end(), bp.begin(), bp.end());
   obst_cache_t_ = t_;
   return obst_cache_;
 }
@@ -895,7 +887,9 @@ double SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
 void SlamSystem::emitObstacles() {
   last_obst_emit_t_ = t_;
   const auto st = obstaclesStatic();
-  const auto tp = obstaclesTemp();
+  auto tp = obstaclesTemp();
+  const auto bp = obstaclesBump();
+  tp.insert(tp.end(), bp.begin(), bp.end());   // web vẽ chung với lớp tạm
   if (st.empty() && tp.empty() && !obst_emitted_nonempty_) return;
   obst_emitted_nonempty_ = !(st.empty() && tp.empty());
   auto arr = [](const std::vector<Eigen::Vector2d> &v) {
@@ -988,12 +982,16 @@ void SlamSystem::command(const std::string &line) {
       mo = T_map_odom_;
     }
     temp_.eraseDisc(mo.inverse() * Eigen::Vector2d(x, y), r, lop_.lmin);
+    bumps_.erase(std::remove_if(bumps_.begin(), bumps_.end(),
+                                [&](const Bump &b) { return (b.p - Eigen::Vector2d(x, y)).norm() <= r; }),
+                 bumps_.end());
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã tẩy vật cản quanh (" + jnum(x, 2) + ", " + jnum(y, 2) + ")");
   } else if (cmd == "obst_clear_temp") {
     temp_.clear();
     recent_hits_.clear();
+    bumps_.clear();
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã xoá vật cản tạm");

@@ -137,6 +137,8 @@ Config Config::load(const std::string &path) {
   get(p, "waypoint_spacing", c.planner.waypoint_spacing);
   get(p, "max_snap", c.planner.max_snap);
   get(p, "footprint_cost", c.planner.footprint_cost);
+  get(p, "explore_band", c.planner.explore_band);
+  get(p, "explore_cost", c.planner.explore_cost);
 
   auto ct = y["controller"];
   get(ct, "rate_hz", c.controller.rate_hz);
@@ -155,6 +157,9 @@ Config Config::load(const std::string &path) {
   get(ct, "k_v_goal", c.controller.k_v_goal);
   get(ct, "stuck_time", c.controller.stuck_time);
   get(ct, "progress_min", c.controller.progress_min);
+  get(ct, "bump_window", c.controller.bump_window);
+  get(ct, "bump_min_cmd", c.controller.bump_min_cmd);
+  get(ct, "bump_ratio", c.controller.bump_ratio);
   get(ct, "mcu_timeout", c.controller.mcu_timeout);
   get(ct, "max_pitch_deg", c.controller.max_pitch_deg);
   get(ct, "max_pitch_rate", c.controller.max_pitch_rate);
@@ -202,15 +207,15 @@ Config Config::load(const std::string &path) {
   get(ob, "inflate", c.obstacles.inflate);
   get(ob, "check_ahead", c.obstacles.check_ahead);
   get(ob, "block_radius", c.obstacles.block_radius);
-  get(ob, "detour_free", c.obstacles.detour_free);
-  get(ob, "free_p", c.obstacles.free_p);
-  get(ob, "free_erode", c.obstacles.free_erode);
   get(ob, "replan_sonar_range", c.obstacles.replan_sonar_range);
   get(ob, "replan_start_snap", c.obstacles.replan_start_snap);
   get(ob, "replan_memory_s", c.obstacles.replan_memory_s);
   get(ob, "soft_margin", c.obstacles.soft_margin);
   get(ob, "early_replan_dist", c.obstacles.early_replan_dist);
   get(ob, "early_replan_period", c.obstacles.early_replan_period);
+  get(ob, "bump_ahead", c.obstacles.bump_ahead);
+  get(ob, "bump_halfwidth", c.obstacles.bump_halfwidth);
+  get(ob, "bump_ttl", c.obstacles.bump_ttl);
 
   auto q = y["quality"];
   get(q, "min_keyframes", c.quality.min_keyframes);

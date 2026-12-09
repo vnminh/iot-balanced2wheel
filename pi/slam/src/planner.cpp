@@ -32,15 +32,19 @@ PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const 
     return r;
   }
   const bool use_fp = cfg.footprint_cost > 0 && !g.footprint.empty() && g.footprint.size() == g.center.size();
-  // 0 = chặn, 1 = center (đi bình thường), 2 = chỉ footprint (đi được nhưng đắt)
+  const bool use_ex = cfg.explore_cost > 0 && !g.explore.empty() && g.explore.size() == g.center.size();
+  // 0 = chặn, 1 = center (đi bình thường), 2 = chỉ footprint (đắt), 3 = dải thăm dò chưa đi (rất đắt)
   auto kind = [&](int i, int j) -> int {
     if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return 0;
     if (g.center.at<uchar>(j, i)) return 1;
     if (use_fp && g.footprint.at<uchar>(j, i)) return 2;
+    if (use_ex && g.explore.at<uchar>(j, i)) return 3;
     return 0;
   };
+  // Dời điểm đầu / đích: ưu tiên ô đã đi (footprint tính xa thêm 1 ô, dải thăm dò thêm 5 ô)
+  auto snap_pen = [&](int k) { return k == 2 ? g.res : k == 3 ? 5 * g.res : 0.0; };
   auto pass = [&](int i, int j) { return kind(i, j) != 0; };
-  // Ô đi được gần nhất (ưu tiên center: ô footprint tính xa thêm 1 ô), lọc thêm bằng ok(i, j)
+  // Ô đi được gần nhất (ưu tiên vùng đã đi, xem snap_pen), lọc thêm bằng ok(i, j)
   auto nearest = [&](const Eigen::Vector2d &p, double max_dist, int &ci, int &cj, auto ok) {
     int i0, j0;
     g.toCell(p, i0, j0);
@@ -51,7 +55,7 @@ PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const 
         const int i = i0 + di, j = j0 + dj, k = kind(i, j);
         if (!k || !ok(i, j)) continue;
         const double d = (g.cellCenter(i, j) - p).norm();
-        const double score = d + (k == 2 ? g.res : 0);
+        const double score = d + snap_pen(k);
         if (score < best) best = score, best_d = d, ci = i, cj = j;
       }
     return std::isfinite(best) && best_d <= max_dist + g.res;
@@ -143,7 +147,8 @@ PlanResult planPath(const TraversedGrid &g, const Eigen::Vector2d &start, const 
       const int ni = ci + DI[k], nj = cj + DJ[k];
       const int n = idx(ni, nj);
       if (closed[n]) continue;
-      const double fp = kind(ni, nj) == 2 ? 1.0 + cfg.footprint_cost : 1.0;
+      const int kn = kind(ni, nj);
+      const double fp = kn == 2 ? 1.0 + cfg.footprint_cost : kn == 3 ? 1.0 + cfg.explore_cost : 1.0;
       const double step = (k < 4 ? 1.0 : M_SQRT2) * g.res * (1.0 + cfg.edge_weight * penalty(ni, nj)) * fp;
       if (cost[cur] + step < cost[n]) {
         cost[n] = cost[cur] + step;
