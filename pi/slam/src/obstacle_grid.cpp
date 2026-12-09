@@ -144,6 +144,16 @@ std::vector<Eigen::Vector2d> LogOddsGrid::occupied(double t, double locc) const 
   return out;
 }
 
+std::vector<Eigen::Vector2d> LogOddsGrid::freeCells(double t, double lfree) const {
+  std::vector<Eigen::Vector2d> out;
+  for (const auto &kv : cells_)
+    if (decayed(kv.second, t) < lfree) {
+      const int i = int(kv.first >> 32), j = int(int32_t(uint32_t(kv.first & 0xffffffff)));
+      out.emplace_back((i + 0.5) * res_, (j + 0.5) * res_);
+    }
+  return out;   // chỉ dùng để tô mặt nạ: thứ tự không ảnh hưởng kết quả
+}
+
 void LogOddsGrid::prune(const Eigen::Vector2d &c, double half_size, double t) {
   for (auto it = cells_.begin(); it != cells_.end();) {
     const int i = int(it->first >> 32), j = int(int32_t(uint32_t(it->first & 0xffffffff)));

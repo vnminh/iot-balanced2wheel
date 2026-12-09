@@ -241,10 +241,84 @@ TEST(ControllerBlocked, ScanWaitReplanResume) {
   EXPECT_GE(t, 2.0 + cfg.block_wait_s - 0.1);
   c.replanFailed(t + cfg.replan_retry_s);
   EXPECT_FALSE(c.replanRequested());
-  // Hết chặn -> đi tiếp
-  for (int k = 0; k < 5; k++) step(false, 1e9);
+  // Hết chặn -> đi tiếp (lập đường hụt nên đang quét rộng hơn: quét xong rồi đi)
+  for (int k = 0; k < 400 && c.state() != "following"; k++) step(false, 1e9);
   EXPECT_EQ(c.state(), "following");
   // Siêu âm giữ xe đứng > 1 s cũng là bị chặn
   for (int k = 0; k < 40 && c.state() != "blocked"; k++) step(false, 0.10);
   EXPECT_EQ(c.state(), "blocked");
+}
+
+namespace {
+struct CtlSim {
+  ControllerCfg cfg;
+  Controller c{cfg};
+  Pose2 p;
+  double t = 0;
+  ControlOutput step(bool blocked, double clear, double dt = 0.05) {
+    ControlInput in;
+    in.t = t;
+    in.odom = p;
+    in.localized = in.balancing = true;
+    in.path_blocked = blocked;
+    in.clear_front = clear;
+    const ControlOutput o = c.tick(in, dt);
+    const double thm = p.th + 0.5 * o.w * dt;
+    p = Pose2(p.x + o.v * dt * std::cos(thm), p.y + o.v * dt * std::sin(thm), p.th + o.w * dt);
+    t += dt;
+    return o;
+  }
+  void startLine() {
+    std::vector<Eigen::Vector2d> wps;
+    for (int k = 1; k <= 30; k++) wps.emplace_back(0.15 * k, 0);
+    c.start(wps, std::nullopt, t);
+  }
+};
+}  // namespace
+
+TEST(ControllerBlocked, SonarStopHasReleaseHysteresis) {
+  CtlSim s;
+  s.startLine();
+  for (int k = 0; k < 40; k++) s.step(false, 1e9);
+  ControlOutput o = s.step(false, s.cfg.stop_dist - 0.01);
+  EXPECT_EQ(o.v, 0.0);
+  // Vật vừa lùi ra quá ngưỡng một chút (xe trôi lùi khi giữ vị trí): vẫn đứng, không nhích tới rồi dừng lặp lại
+  for (int k = 0; k < 4; k++) o = s.step(false, s.cfg.stop_dist + 0.5 * s.cfg.stop_release);
+  EXPECT_EQ(o.v, 0.0);
+  // Ra hẳn khỏi vùng nhả: chạy lại
+  for (int k = 0; k < 20; k++) o = s.step(false, s.cfg.stop_dist + s.cfg.stop_release + 0.10);
+  EXPECT_GT(o.v, 0.0);
+}
+
+TEST(ControllerBlocked, ReblockSoonAfterReplanSkipsWait) {
+  CtlSim s;
+  s.startLine();
+  for (int k = 0; k < 20; k++) s.step(false, 1e9);
+  s.step(true, 0.5);
+  ASSERT_EQ(s.c.state(), "blocked");
+  bool req = false;
+  const double t1 = s.t;
+  for (int k = 0; k < 400 && !req; k++) s.step(true, 0.5), req = s.c.replanRequested();
+  ASSERT_TRUE(req);
+  const double first = s.t - t1;   // quét + chờ block_wait_s
+  // lập lại đường thành công -> đường mới (replan = true)
+  std::vector<Eigen::Vector2d> wps;
+  for (int k = 1; k <= 30; k++) wps.emplace_back(s.p.x + 0.15 * k * std::cos(s.p.th), s.p.y + 0.15 * k * std::sin(s.p.th));
+  s.c.start(wps, std::nullopt, s.t, {}, true);
+  for (int k = 0; k < 10; k++) s.step(false, 1e9);
+  ASSERT_EQ(s.c.state(), "following");
+  // bị chặn lại ngay: không chờ block_wait_s, quét xong là xin lập đường
+  s.step(true, 0.5);
+  ASSERT_EQ(s.c.state(), "blocked");
+  EXPECT_FALSE(s.c.waitingForClear(s.t));
+  const double t0 = s.t;
+  req = false;
+  for (int k = 0; k < 400 && !req; k++) s.step(true, 0.5), req = s.c.replanRequested();
+  EXPECT_TRUE(req);
+  EXPECT_LE(s.t - t0, std::max(first, 0.1) + 0.1);   // không lâu hơn lần đầu (lần đầu: max(quét, chờ))
+  // goto mới của người dùng: quên trí nhớ "vừa bị chặn"
+  s.startLine();
+  for (int k = 0; k < 5; k++) s.step(false, 1e9);
+  s.step(true, 0.5);
+  EXPECT_TRUE(s.c.waitingForClear(s.t));
 }

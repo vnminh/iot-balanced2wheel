@@ -149,13 +149,25 @@ double SlamSystem::heightUsedLocked() const {
   return loaded_height_ > 0 ? loaded_height_ : 2.30;
 }
 
+Eigen::Matrix3d SlamSystem::relDriftLocked(const OdomSnap &now) const {
+  // Sai số odometry TƯƠNG ĐỐI tích luỹ từ lần sửa trước (mo_snap_), theo mô hình nhiễu của EKF.
+  // KHÔNG lấy hiệu P vị trí tuyệt đối: P vị trí của EKF còn chứa var(hướng TUYỆT ĐỐI) × quãng đường², mà hướng tuyệt
+  // đối (tích phân gyro từ lúc bật) bất định tăng mãi -> σ báo 0,5–1 m dù ảnh trần vẫn khớp tốt. Phần đó đã được
+  // T_map_odom hấp thụ ở mỗi lần sửa bằng ảnh.
+  const double d = std::max(0.0, now.dist - mo_snap_.dist);              // quãng đường |d| (gồm lắc tới lui)
+  const double disp = (now.odom.t() - mo_snap_.odom.t()).norm();        // dời ròng
+  const double vth = std::max(0.0, now.P(2, 2) - mo_snap_.P(2, 2));     // hướng: phần tăng = tương đối
+  const auto &e = cfg_.ekf;
+  const double vxy = 0.5 * (e.sigma_d_per_m * e.sigma_d_per_m + e.sigma_lat_per_m * e.sigma_lat_per_m) * d +
+                     vth * disp * disp / 3.0;
+  return Eigen::Vector3d(vxy, vxy, vth).asDiagonal();
+}
+
 Eigen::Matrix3d SlamSystem::processNoiseLocked(const OdomSnap &now) const {
   // T_map_odom = T_map_base ⊕ T_odom_base⁻¹ trôi đúng bằng phần sai số odometry tích luỹ thêm từ lần sửa trước.
   // Sai số tuyệt đối (δx, δy, δθ) của odom tại (x, y) = nhiễu trái quanh gốc odom: (δx + δθ·y, δy − δθ·x, δθ),
   // rồi quay sang frame map.
-  Eigen::Matrix3d dP = now.P - mo_snap_.P;
-  Eigen::Matrix3d D = Eigen::Matrix3d::Zero();
-  for (int i = 0; i < 3; i++) D(i, i) = std::max(0.0, dP(i, i));
+  const Eigen::Matrix3d D = relDriftLocked(now);
   Eigen::Matrix3d L = Eigen::Matrix3d::Identity();
   L(0, 2) = now.odom.y;
   L(1, 2) = -now.odom.x;
@@ -178,9 +190,7 @@ Eigen::Vector2d SlamSystem::mapSigmaLocked(const OdomSnap &now) const {
   Eigen::Matrix3d J = Eigen::Matrix3d::Identity();
   J(0, 2) = -(mb.y - T_map_odom_.y);
   J(1, 2) = mb.x - T_map_odom_.x;
-  Eigen::Matrix3d D = Eigen::Matrix3d::Zero();
-  const Eigen::Matrix3d dP = now.P - mo_snap_.P;
-  for (int i = 0; i < 3; i++) D(i, i) = std::max(0.0, dP(i, i));
+  Eigen::Matrix3d D = relDriftLocked(now);
   const double d = std::max(0.0, now.dist - mo_snap_.dist);
   const double dth = deg2rad(cfg_.loc.drift_th_per_m_deg);
   D(0, 0) += cfg_.loc.drift_per_m * cfg_.loc.drift_per_m * d;
@@ -358,10 +368,17 @@ void SlamSystem::handlePendingImage() {
     has_kf = has_last_kf_;
     last_kf = last_kf_odom_;
     sig = mapSigmaLocked(curSnap());
-    if (mode_ == Mode::Localization && localized_ && sig.x() > cfg_.loc.max_map_sigma) {
-      localized_ = false;
-      hyp_valid_ = false;
-      emit("{\"type\":\"event\",\"level\":\"warn\",\"msg\":\"Mất định vị (độ bất định lớn): đang tái định vị\"}");
+    if (localized_ && sig.x() > cfg_.loc.max_map_sigma) {
+      if (cfg_.loc.sigma_block && mode_ == Mode::Localization) {
+        localized_ = false;
+        hyp_valid_ = false;
+        emit("{\"type\":\"event\",\"level\":\"warn\",\"msg\":\"Mất định vị (độ bất định lớn): đang tái định vị\"}");
+      } else if (pend_t_ - sigma_warn_t_ > 15.0) {   // chỉ cảnh báo, thưa
+        sigma_warn_t_ = pend_t_;
+        emit("{\"type\":\"event\",\"level\":\"warn\",\"msg\":\"Độ bất định vị trí lớn (±" +
+             std::to_string(int(std::lround(sig.x() * 100))) +
+             " cm, ước lượng): vẫn chạy, để ý xe có lệch so với bản đồ không\"}");
+      }
     }
     loc = localized_;
   }
@@ -423,7 +440,7 @@ void SlamSystem::controlTick(double dt) {
   {
     std::lock_guard<std::mutex> lk(m_);
     in.T_map_odom = T_map_odom_;
-    in.localized = localized_ && mapSigmaLocked(curSnap()).x() <= cfg_.loc.max_map_sigma;
+    in.localized = localized_ && (!cfg_.loc.sigma_block || mapSigmaLocked(curSnap()).x() <= cfg_.loc.max_map_sigma);
   }
   in.balancing = last_mcu_.state == MCU_BALANCING;
   in.pitch = pitch_;
@@ -431,12 +448,22 @@ void SlamSystem::controlTick(double dt) {
   in.mcu_age = 0;
   in.clear_front = clearFront();
   const bool was = ctrl_.active();
-  if (was) in.path_blocked = pathBlockedNow(in.T_map_odom * in.odom);
+  double blk_at = was ? pathBlockedNow(in.T_map_odom * in.odom) : -1;
+  // Vật cản trên đường còn xa: đổi sang đường vòng ngay khi đang chạy (không dừng / quét / chờ). Không có đường thì
+  // controller dừng và xử lý "blocked" như cũ.
+  const ObstacleCfg &oc = cfg_.obstacles;
+  if (blk_at >= 0 && oc.early_replan_dist > 0 && blk_at >= oc.early_replan_dist &&
+      (ctrl_.state() == "following" || ctrl_.state() == "rotating") && t_ - early_replan_t_ >= oc.early_replan_period) {
+    early_replan_t_ = t_;
+    if (replanFromHere(true, blk_at)) blk_at = pathBlockedNow(in.T_map_odom * in.odom);
+  }
+  in.path_blocked = blk_at >= 0;
   const std::string prev_state = ctrl_.state();
   cmd_ = ctrl_.tick(in, dt);
   if (ctrl_.state() == "blocked" && prev_state != "blocked")
-    event("warn", ctrl_.blockCause() + ": dừng, quét ±" + jnum(cfg_.controller.scan_deg, 0) + "°, chờ " +
-                      jnum(cfg_.controller.block_wait_s, 0) + " s");
+    event("warn", ctrl_.blockCause() + ": dừng, quét ±" + jnum(ctrl_.scanAmpDeg(), 0) + "°" +
+                      (ctrl_.waitingForClear(t_) ? ", chờ " + jnum(cfg_.controller.block_wait_s, 0) + " s"
+                                                 : " rồi tìm đường khác ngay (vừa bị chặn)"));
   if (prev_state == "blocked" && ctrl_.state() == "following") event("info", "Hết vật cản, đi tiếp đường cũ");
   if (ctrl_.replanRequested()) replanFromHere();
   if (t_ - last_obst_emit_t_ >= 0.5) emitObstacles();
@@ -510,9 +537,14 @@ void SlamSystem::startRoute(const std::vector<Eigen::Vector2d> &goals, std::opti
                                                     : "Chưa định vị");
       return;
     }
-    if (mapSigmaLocked(curSnap()).x() > cfg_.loc.max_map_sigma) {
-      reply(cmd, false, "Độ bất định vị trí quá lớn");
-      return;
+    const double sx = mapSigmaLocked(curSnap()).x();
+    if (sx > cfg_.loc.max_map_sigma) {
+      if (cfg_.loc.sigma_block) {
+        reply(cmd, false, "Độ bất định vị trí quá lớn");
+        return;
+      }
+      emit("{\"type\":\"event\",\"level\":\"warn\",\"msg\":\"Độ bất định vị trí lớn (±" +
+           std::to_string(int(std::lround(sx * 100))) + " cm, ước lượng): vẫn chạy goto\"}");
     }
     g = grid_;
     start = T_map_odom_ * ekf_.pose();
@@ -541,20 +573,87 @@ void SlamSystem::startRoute(const std::vector<Eigen::Vector2d> &goals, std::opti
   event("info", msg);
 }
 
-bool SlamSystem::planRoute(const TraversedGrid &g0, const Pose2 &start, const std::vector<Eigen::Vector2d> &goals,
-                           double start_snap, Route &r, std::string &why, int &bad_leg) {
-  // Vùng đi được = vùng đã đi trừ ô vật cản (tĩnh + tạm) đã phình
+cv::Mat SlamSystem::sonarFreeMask(const TraversedGrid &g) const {
+  cv::Mat m = cv::Mat::zeros(std::max(g.ny, 1), std::max(g.nx, 1), CV_8U);
+  if (g.empty()) return m;
+  const double pf = std::clamp(cfg_.obstacles.free_p, 0.01, 0.49), lfree = std::log(pf / (1 - pf));
+  std::vector<Eigen::Vector2d> pts;
+  Pose2 mo;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    pts = static_.freeCells(lfree);
+    mo = T_map_odom_;
+  }
+  for (const auto &p : temp_.freeCells(t_, lfree)) pts.push_back(mo * p);
+  for (const auto &p : pts) {
+    int i, j;
+    if (g.toCell(p, i, j)) m.at<uchar>(j, i) = 255;
+  }
+  // lấp kẽ hở giữa các tia
+  cv::morphologyEx(m, m, cv::MORPH_CLOSE, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3)));
+  return m;
+}
+
+std::vector<Eigen::Vector2d> SlamSystem::sonarHitsMap(double max_d, bool narrow, double memory_s) const {
+  std::vector<Eigen::Vector2d> out;
+  Pose2 mo;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    mo = T_map_odom_;
+  }
+  for (const auto &h : recent_hits_) {
+    if (t_ - h.t > memory_s || h.d > max_d) continue;
+    const Pose2 sp = mo * h.sensor;
+    const double half = narrow ? h.half / 3 : h.half;
+    for (int i = 0; i < 9; i++) {
+      const double a = -half + 2 * half * i / 8;
+      out.push_back(sp * Eigen::Vector2d(h.d * std::cos(a), h.d * std::sin(a)));
+    }
+  }
+  return out;
+}
+
+bool SlamSystem::planRoute(const TraversedGrid &g_in, const Pose2 &start, const std::vector<Eigen::Vector2d> &goals,
+                           double start_snap, Route &r, std::string &why, int &bad_leg,
+                           const std::vector<Eigen::Vector2d> &extra) {
+  // Vùng đi được = (vùng đã đi ∪ vùng siêu âm thấy trống) trừ ô vật cản (tĩnh + tạm + extra) đã phình
+  TraversedGrid g0 = g_in;
+  const bool detour = cfg_.obstacles.detour_free && cfg_.planner.footprint_cost > 0 && !g0.empty();
+  if (detour) {
+    // nới lưới thêm 0,3 m mỗi phía (bản đồ cũ lưu với margin nhỏ) để có chỗ cho đường vòng
+    const int P = int(std::ceil(0.3 / g0.res));
+    cv::copyMakeBorder(g_in.center, g0.center, P, P, P, P, cv::BORDER_CONSTANT, 0);
+    if (!g_in.footprint.empty() && g_in.footprint.size() == g_in.center.size())
+      cv::copyMakeBorder(g_in.footprint, g0.footprint, P, P, P, P, cv::BORDER_CONSTANT, 0);
+    else
+      g0.footprint = g0.center.clone();
+    g0.ox -= P * g0.res, g0.oy -= P * g0.res, g0.nx += 2 * P, g0.ny += 2 * P;
+    // ô trống theo siêu âm, chỉ phần lõi của vùng biết là an toàn (trống ∪ đã đi) -> thêm vào footprint (đi được,
+    // đắt ×(1 + footprint_cost) nên A* chỉ ra ngoài vùng đã đi khi cần vòng qua vật cản)
+    const cv::Mat fr = sonarFreeMask(g0);
+    cv::Mat safe = fr | g0.footprint | g0.center;
+    const int E = int(std::lround(cfg_.obstacles.free_erode / g0.res));
+    if (E > 0) cv::erode(safe, safe, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * E + 1, 2 * E + 1)));
+    g0.footprint = g0.footprint | (fr & safe);
+  }
   TraversedGrid g = g0;
-  const std::vector<Eigen::Vector2d> &obst = obstaclePointsMap();
+  std::vector<Eigen::Vector2d> obst = obstaclePointsMap();
+  obst.insert(obst.end(), extra.begin(), extra.end());
   const bool masked = !g.empty() && !obst.empty();
   if (masked) {
     const cv::Mat m = obstacleMask(g, obst, cfg_.obstacles.inflate);
     g.center = g0.center.clone();
-    g.center.setTo(0, m);
     if (!g0.footprint.empty() && g0.footprint.size() == m.size()) {
       g.footprint = g0.footprint.clone();
+      // Vành mềm quanh vật cản: vẫn đi được (thành ô footprint, đắt) -> A* chỉ đi sát vật khi không có lối rộng hơn
+      if (detour && cfg_.obstacles.soft_margin > 0) {
+        const cv::Mat soft = obstacleMask(g, obst, cfg_.obstacles.inflate + cfg_.obstacles.soft_margin);
+        g.footprint |= g.center;
+        g.center.setTo(0, soft);
+      }
       g.footprint.setTo(0, m);
     }
+    g.center.setTo(0, m);
   }
   r = Route();
   Eigen::Vector2d from = start.t();
@@ -581,13 +680,13 @@ bool SlamSystem::planRoute(const TraversedGrid &g0, const Pose2 &start, const st
   return true;
 }
 
-void SlamSystem::replanFromHere() {
+bool SlamSystem::replanFromHere(bool early, double blocked_at) {
   const int done = leg_offset_ + currentLeg();   // số chặng đã xong (tính cả các lần lập lại trước)
   std::vector<Eigen::Vector2d> goals(route_goals_.begin() + std::min<size_t>(done, route_goals_.size()),
                                      route_goals_.end());
   if (goals.empty()) {
-    ctrl_.replanFailed(t_ + cfg_.controller.replan_retry_s);
-    return;
+    if (!early) ctrl_.replanFailed(t_ + cfg_.controller.replan_retry_s);
+    return false;
   }
   TraversedGrid g;
   Pose2 start;
@@ -600,22 +699,57 @@ void SlamSystem::replanFromHere() {
   Route rt;
   std::string why;
   int bad = 0;
-  if (!planRoute(g, start, goals, cfg_.obstacles.replan_start_snap, rt, why, bad)) {
+  // Cộng các cung siêu âm trúng gần vừa thấy (vật vừa chặn có thể chưa đủ log-odds để thành ô vật cản: không cộng
+  // thì A* trả lại đúng đường cũ, xe lại bị chặn tại chỗ). Lần lượt nới: mọi số đo trong replan_memory_s (cả lúc
+  // quét) cả chùm -> chỉ phần giữa chùm (chùm rộng hay "thấy" cả tường hai bên làm lấp lối hẹp) -> chỉ số đo hiện tại.
+  const double sr = cfg_.obstacles.replan_sonar_range, mem = std::max(cfg_.obstacles.replan_memory_s, 0.0);
+  const double now_s = cfg_.sonar.fresh_s;
+  const struct {
+    bool narrow;
+    double memory;
+  } tries[] = {{false, mem}, {true, mem}, {true, now_s}};
+  bool ok = false;
+  for (const auto &tr : tries) {
+    std::string w;
+    ok = planRoute(g, start, goals, cfg_.obstacles.replan_start_snap, rt, w, bad, sonarHitsMap(sr, tr.narrow, tr.memory));
+    if (ok) break;
+    if (why.empty()) why = w;
+  }
+  if (ok && early) {
+    // Đường mới phải thật sự tránh được chỗ chặn (không thì đi tiếp tới gần rồi xử lý "blocked" như cũ)
+    std::vector<Eigen::Vector2d> poly{start.t()};
+    double len = 0;
+    for (size_t k = 0; k < rt.wps.size() && len < cfg_.obstacles.check_ahead; k++) {
+      len += (rt.wps[k] - poly.back()).norm();
+      poly.push_back(rt.wps[k]);
+    }
+    if (pathBlockedAt(poly, obstaclePointsMap(), cfg_.obstacles.block_radius, poly.size() == rt.wps.size() + 1) >= 0)
+      ok = false;
+  }
+  if (!ok) {
+    if (early) return false;
     ctrl_.replanFailed(t_ + cfg_.controller.replan_retry_s);
-    if (why != last_replan_why_ || t_ - last_replan_warn_t_ > 10) {
-      event("warn", "Chưa có đường vòng: " + why + " (thử lại sau " + jnum(cfg_.controller.replan_retry_s, 0) + " s)");
+    if (why != last_replan_why_ || t_ - last_replan_warn_t_ > 10 || ctrl_.scanLevelDeg() > 0) {
+      event("warn", "Chưa có đường vòng: " + why +
+                        (ctrl_.scanLevelDeg() > 0 ? " -> quét rộng ±" + jnum(ctrl_.scanLevelDeg(), 0) + "° rồi tìm lại"
+                                                  : " (thử lại sau " + jnum(cfg_.controller.replan_retry_s, 0) + " s)"));
       last_replan_why_ = why;
       last_replan_warn_t_ = t_;
     }
-    return;
+    return false;
   }
   leg_offset_ = done;
   leg_ends_ = rt.ends;
-  ctrl_.start(rt.wps, route_theta_, t_, std::vector<size_t>(rt.ends.begin(), rt.ends.end() - 1));
+  ctrl_.start(rt.wps, route_theta_, t_, std::vector<size_t>(rt.ends.begin(), rt.ends.end() - 1), true);
   ++replans_;
   last_replan_why_.clear();
   emitPath();
-  event("info", "Đã tìm đường khác tránh vật cản: " + jnum(rt.length, 2) + " m");
+  if (early)
+    event("info", "Vật cản trên đường (còn " + jnum(blocked_at, 2) + " m): đổi sang đường vòng " + jnum(rt.length, 2) +
+                      " m, không dừng");
+  else
+    event("info", "Đã tìm đường khác tránh vật cản: " + jnum(rt.length, 2) + " m");
+  return true;
 }
 
 // ------------------------------------------------------------------------------------- siêu âm / vật cản
@@ -636,15 +770,30 @@ void SlamSystem::onSonarGeom(const uint8_t *d, size_t n) {
 }
 
 void SlamSystem::onSonar(const SonarRecord &r) {
-  if (temp_reset_.exchange(false)) temp_.clear();
+  if (temp_reset_.exchange(false)) temp_.clear(), recent_hits_.clear();
   if (!cfg_.sonar.enable || r.idx >= sonar_geom_.sensors.size()) return;
   SonarLast &sl = sonar_last_[r.idx];
+  const bool near_held = r.t - sl.near_t <= cfg_.sonar.near_hold_s && sl.near_mm <= cfg_.sonar.near_hold_range * 1000;
+  // Ngay sau số đo gần mà mất vang hoặc nhảy xa hẳn (vật ở mép chùm, vang từ tường sau): không chắc là trống, không
+  // dùng số đo này để xoá vật cản vừa thấy
+  const bool dropout = near_held && (r.mm == SONAR_NO_ECHO || (r.mm != SONAR_FAULT && r.mm > sl.near_mm + 300));
   sl.t = r.t;
   sl.mm = r.mm;
+  // Giữ số đo GẦN NHẤT trong near_hold_s: vật ở mép chùm làm số đo nhảy giữa vật (~12 cm) và tường sau (~1 m)
+  if (r.mm != SONAR_FAULT && r.mm != SONAR_NO_ECHO && r.mm <= cfg_.sonar.near_hold_range * 1000 &&
+      (r.t - sl.near_t > cfg_.sonar.near_hold_s || r.mm <= sl.near_mm))
+    sl.near_t = r.t, sl.near_mm = r.mm;
   if (r.mm == SONAR_FAULT || !have_mcu_) return;
+  if (dropout) return;
   if (std::fabs(pitch_) > deg2rad(cfg_.sonar.max_pitch_deg)) return;   // chùm có thể đang quét sàn
   const SonarSensor &ss = sonar_geom_.sensors[r.idx];
   const Pose2 sensor = interp(r.t).odom * ss.mount;
+  if (r.mm != SONAR_NO_ECHO && r.mm / 1000.0 <= cfg_.obstacles.replan_sonar_range) {
+    recent_hits_.push_back({r.t, sensor, float(r.mm / 1000.0), float(ss.half)});
+    const double keep = std::max(cfg_.obstacles.replan_memory_s, cfg_.sonar.fresh_s);
+    while (!recent_hits_.empty() && (r.t - recent_hits_.front().t > keep || recent_hits_.size() > 3000))
+      recent_hits_.pop_front();
+  }
   // Cổng: số đo khi cảm biến đứng yên lặp lại đúng một cung, không độc lập -> chỉ nhận khi đã dời / xoay
   // Ngoại lệ: số đo TRÚNG gần khi đứng yên vẫn nhận, thưa theo gate_time (vật vừa chắn trước mặt xe đang dừng)
   if (sl.has_int) {
@@ -680,12 +829,19 @@ void SlamSystem::onSonar(const SonarRecord &r) {
   }
 }
 
+uint16_t SlamSystem::sonarEffMm(const SonarLast &sl) const {
+  if (t_ - sl.t > cfg_.sonar.fresh_s || sl.mm == SONAR_FAULT) return 0;
+  const bool held = t_ - sl.near_t <= cfg_.sonar.near_hold_s && sl.near_mm <= cfg_.sonar.near_hold_range * 1000;
+  if (sl.mm != SONAR_NO_ECHO) return held ? std::min(sl.mm, sl.near_mm) : sl.mm;
+  return held ? sl.near_mm : 0;
+}
+
 double SlamSystem::clearFront() const {
   if (!sonar_geom_.valid()) return 1e9;
   std::vector<double> d(sonar_geom_.sensors.size(), -1);
   for (size_t k = 0; k < d.size() && k < sonar_last_.size(); k++) {
-    const auto &sl = sonar_last_[k];
-    if (t_ - sl.t <= cfg_.sonar.fresh_s && sl.mm != SONAR_FAULT && sl.mm != SONAR_NO_ECHO) d[k] = sl.mm / 1000.0;
+    const uint16_t mm = sonarEffMm(sonar_last_[k]);
+    if (mm) d[k] = mm / 1000.0;
   }
   const double c = frontClearance(sonar_geom_, d, cfg_.sonar.corridor);
   return std::isfinite(c) ? c : 1e9;
@@ -721,11 +877,11 @@ const std::vector<Eigen::Vector2d> &SlamSystem::obstaclePointsMap() {
   return obst_cache_;
 }
 
-bool SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
+double SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
   const auto &wps = ctrl_.waypoints();
-  if (wps.empty() || ctrl_.state() == "final_rotate") return false;
+  if (wps.empty() || ctrl_.state() == "final_rotate") return -1;
   const auto &obst = obstaclePointsMap();
-  if (obst.empty()) return false;
+  if (obst.empty()) return -1;
   std::vector<Eigen::Vector2d> poly{robot_map.t()};
   double len = 0;
   size_t k = std::min(ctrl_.index(), wps.size() - 1);
@@ -733,7 +889,7 @@ bool SlamSystem::pathBlockedNow(const Pose2 &robot_map) {
     len += (wps[k] - poly.back()).norm();
     poly.push_back(wps[k]);
   }
-  return pathBlockedAt(poly, obst, cfg_.obstacles.inflate, k == wps.size()) >= 0;
+  return pathBlockedAt(poly, obst, cfg_.obstacles.block_radius, k == wps.size());
 }
 
 void SlamSystem::emitObstacles() {
@@ -837,6 +993,7 @@ void SlamSystem::command(const std::string &line) {
     reply(cmd, true, "Đã tẩy vật cản quanh (" + jnum(x, 2) + ", " + jnum(y, 2) + ")");
   } else if (cmd == "obst_clear_temp") {
     temp_.clear();
+    recent_hits_.clear();
     obst_cache_t_ = -1e9;
     last_obst_emit_t_ = -1e9;
     reply(cmd, true, "Đã xoá vật cản tạm");
