@@ -266,19 +266,54 @@ Eigen::Vector2d LocalObstacles::center(long long k) const {
   return {(double(i) + 0.5) * res_, (double(j) + 0.5) * res_};
 }
 
-void LocalObstacles::add(const std::vector<Eigen::Vector2d> &pts, bool confirmed) {
+void LocalObstacles::hit(const std::vector<Eigen::Vector2d> &pts, double t) {
   std::vector<long long> ks;
   for (const auto &p : pts) ks.push_back(key(p));
   std::sort(ks.begin(), ks.end());
   ks.erase(std::unique(ks.begin(), ks.end()), ks.end());
   for (long long k : ks) {
     Cell &c = cells_[k];
-    c.n += confirmed ? min_hits_ : 1;
-    if (!c.on && c.n >= min_hits_) {
-      c.on = true;
-      pts_.push_back(center(k));
-    }
+    if (t - c.t_hit < 0.8 * dt_) continue;   // dung sai 20%: số đo ~10 Hz có lệch giờ
+    c.t_hit = t;
+    c.n = std::min(max_, c.n + 1);
+    if (!c.on && c.n >= on_) c.on = true, pts_.push_back(center(k));
   }
+}
+
+void LocalObstacles::confirm(const std::vector<Eigen::Vector2d> &pts) {
+  for (const auto &p : pts) {
+    const long long k = key(p);
+    Cell &c = cells_[k];
+    c.n = std::max(c.n, on_);
+    if (!c.on) c.on = true, pts_.push_back(center(k));
+  }
+}
+
+void LocalObstacles::clearRay(const Pose2 &sensor, double d, double half, double margin, double t) {
+  const double reach = d - margin;
+  if (reach <= 0 || cells_.empty()) return;
+  const Pose2 inv = sensor.inverse();
+  bool changed = false;
+  for (auto it = cells_.begin(); it != cells_.end();) {
+    Cell &c = it->second;
+    const Eigen::Vector2d q = inv * center(it->first);   // frame cảm biến: x dọc chùm
+    if (q.x() > 0 && q.norm() < reach && std::fabs(std::atan2(q.y(), q.x())) <= half && t - c.t_clr >= 0.8 * dt_) {
+      c.t_clr = t;
+      if (--c.n <= 0) {
+        changed |= c.on;
+        it = cells_.erase(it);
+        continue;
+      }
+    }
+    ++it;
+  }
+  if (changed) rebuild();
+}
+
+void LocalObstacles::rebuild() {
+  pts_.clear();
+  for (const auto &kv : cells_)
+    if (kv.second.on) pts_.push_back(center(kv.first));
 }
 
 void LocalObstacles::removeIf(const std::function<bool(const Eigen::Vector2d &)> &drop) {
@@ -291,10 +326,7 @@ void LocalObstacles::removeIf(const std::function<bool(const Eigen::Vector2d &)>
       ++it;
     }
   }
-  if (!changed) return;
-  pts_.clear();
-  for (const auto &kv : cells_)
-    if (kv.second.on) pts_.push_back(center(kv.first));
+  if (changed) rebuild();
 }
 
 void LocalObstacles::eraseDisc(const Eigen::Vector2d &c, double r) {

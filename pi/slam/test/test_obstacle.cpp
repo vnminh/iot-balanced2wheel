@@ -377,27 +377,37 @@ TEST(Replan, SoftCostKeepsGapFromObstacle) {
   EXPECT_LT(minDist(soft.path, o), 0.15 + 0.10 + 0.05);             // nhưng vẫn bám sát vật, không vòng xa
 }
 
-TEST(LocalObstacles, KeepsSeenPointsUntilFarAway) {
-  LocalObstacles s(0.05, 2);
-  s.add({{1.0, 0.0}, {1.01, 0.01}});   // một số đo, hai điểm cùng ô: chỉ cộng 1
-  EXPECT_TRUE(s.points().empty());     // số đo lạc: chưa thành vật cản
-  s.add({{1.0, 0.0}});
-  ASSERT_EQ(s.points().size(), 1u);    // trúng lần 2 -> vật cản
-  EXPECT_NEAR(s.points()[0].x(), 1.025, 1e-9);
-  s.add({{1.0, 0.5}}, true);           // ô đã xác nhận (lớp tạm) -> vật cản ngay
-  EXPECT_EQ(s.points().size(), 2u);
-  s.add({{1.0, 0.0}});                 // thấy lại: không nhân đôi
-  EXPECT_EQ(s.points().size(), 2u);
-  s.add({{-0.3, -0.7}}, true);         // toạ độ âm
-  ASSERT_EQ(s.points().size(), 3u);
-  EXPECT_NEAR(s.points()[2].x(), -0.275, 1e-9);
-  EXPECT_NEAR(s.points()[2].y(), -0.675, 1e-9);
-  s.eraseDisc({1.0, 0.5}, 0.1);        // công cụ Xoá vật cản
-  EXPECT_EQ(s.points().size(), 2u);
-  s.keepWithin({1.0, 0.0}, 0.5);       // xe ở (1, 0), local 0,5 m: quên ô (−0,3, −0,7)
+TEST(LocalObstacles, HitsNeedTwoReadingsAndRaycastClears) {
+  LocalObstacles s(0.05, 2, 5, 0.1);
+  // Mỗi ô cộng tối đa 1 lần / 0,1 s; nhiều điểm cùng ô trong một số đo chỉ cộng 1
+  s.hit({{1.0, 0.0}, {1.01, 0.01}}, 0.0);
+  s.hit({{1.0, 0.0}}, 0.05);   // < 0,08 s (0,1 s − dung sai 20%): không cộng
+  EXPECT_TRUE(s.points().empty());
+  s.hit({{1.0, 0.0}}, 0.1);    // lần 2 -> vật cản
   ASSERT_EQ(s.points().size(), 1u);
   EXPECT_NEAR(s.points()[0].x(), 1.025, 1e-9);
-  s.keepWithin({5.0, 0.0}, 0.5);       // xe đi xa: quên hết
+  for (double t = 0.2; t < 0.65; t += 0.1) s.hit({{1.0, 0.0}}, t);   // chắc thêm, trần 5
+  // Raycast: cảm biến ở gốc nhìn +x, có vang ở 2 m -> ô (1, 0) nằm trên tia: trừ dần, 5 lần mới mất
+  const Pose2 sensor(0, 0, 0);
+  for (int k = 0; k < 4; k++) s.clearRay(sensor, 2.0, deg2rad(5), 0.10, 1.0 + 0.1 * k);
+  EXPECT_EQ(s.points().size(), 1u);
+  s.clearRay(sensor, 2.0, deg2rad(5), 0.10, 1.35);   // 0,05 s sau lần trước: không trừ
+  EXPECT_EQ(s.points().size(), 1u);
+  s.clearRay(sensor, 2.0, deg2rad(5), 0.10, 1.5);
+  EXPECT_TRUE(s.points().empty());
+  // Vang từ chính vật (d ≈ khoảng cách ô) hoặc ô ngoài chùm: không xoá
+  s.confirm({{1.0, 0.0}, {1.0, 0.5}});
+  ASSERT_EQ(s.points().size(), 2u);
+  for (int k = 0; k < 10; k++) s.clearRay(sensor, 1.05, deg2rad(5), 0.10, 2.0 + 0.1 * k);
+  for (int k = 0; k < 10; k++) s.clearRay(sensor, 2.0, deg2rad(5), 0.10, 3.0 + 0.1 * k);   // (1; 0,5) lệch 26°
+  ASSERT_EQ(s.points().size(), 1u);
+  EXPECT_NEAR(s.points()[0].y(), 0.525, 1e-9);
+  // Quên theo khoảng cách, xoá tay
+  s.confirm({{-0.3, -0.7}});
+  ASSERT_EQ(s.points().size(), 2u);
+  s.keepWithin({1.0, 0.5}, 0.5);   // xe ở (1; 0,5), local 0,5 m: quên ô (−0,3; −0,7)
+  ASSERT_EQ(s.points().size(), 1u);
+  s.eraseDisc({1.0, 0.5}, 0.1);
   EXPECT_TRUE(s.points().empty());
 }
 
@@ -412,14 +422,14 @@ TEST(Replan, RemembersBothSidesOfWideObstacle) {
   std::vector<Eigen::Vector2d> left, right;
   for (double y = 0.0; y <= 0.6 + 1e-9; y += 0.05) left.emplace_back(1.5, y);
   for (double y = -0.6; y < 0.0; y += 0.05) right.emplace_back(1.5, y);
-  LocalObstacles s(0.05, 1);
-  s.add(left);
+  LocalObstacles s;
+  s.confirm(left);
   const PlanResult r1 = planPath(replanGrid(tg, true, s.points(), 0.15, 0.05, 2.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(r1.ok);
   double ymin = 1e9;
   for (const auto &q : r1.path) ymin = std::min(ymin, q.y());
   EXPECT_LT(ymin, -0.1);   // vòng sang phải (phía chưa thấy)
-  s.add(right);            // đi sang phải gặp nửa còn lại: nửa trái VẪN còn trong local map (cách xe < 2 m)
+  s.confirm(right);        // đi sang phải gặp nửa còn lại: nửa trái VẪN còn trong local map (cách xe < 2 m)
   const PlanResult r2 = planPath(replanGrid(tg, true, s.points(), 0.15, 0.05, 2.0), {0, 0}, {3, 0}, pc, 0.05, 0.3);
   ASSERT_TRUE(r2.ok);
   for (const auto &q : r2.path) EXPECT_GT(std::fabs(q.y()) > 0.6 ? 1.0 : std::fabs(q.x() - 1.5), 0.149);

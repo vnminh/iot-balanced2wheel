@@ -183,7 +183,10 @@ obstacles:
   soft_weight: 2.0         # ... ×(1 + đây·(1 − vượt/soft_margin)²) ngay mép vùng cấm
   local_radius: 2.0        # local map: điểm siêu âm đã thấy (giữa chùm, ≤ replan_sonar_range) giữ cố định khi còn cách
                            # xe ≤ đây (m), xa hơn thì quên. Không tự quên theo thời gian, không bị "xoá trống"
-  local_min_hits: 2        # ô cần ≥ chừng này số đo trúng (lọc số đo lạc)
+  local_on_hits: 2         # mỗi ô: trúng +1, raycast (số đo CÓ vang xa hơn ô) −1, mỗi ô tối đa 1 lần / local_dt;
+  local_max_hits: 5        # ≥ on_hits = vật cản, về 0 = hết (trần max_hits: vật chắc cần ~5 lần nhìn xuyên mới mất).
+  local_dt: 0.1            # "Không vang" không xoá
+  local_clear_margin: 0.10 # m: raycast chỉ xoá ô gần cảm biến hơn số đo − đây
   early_replan_dist: 0.45  # m: vật cản trên đường còn xa hơn -> đổi sang đường vòng ngay, không dừng (0 = tắt)
   early_replan_period: 1.0
 

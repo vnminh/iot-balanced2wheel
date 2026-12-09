@@ -186,9 +186,13 @@ struct ObstacleCfg {
   // ×(1 + soft_weight·(1 − (d − inflate)/soft_margin)²) -> đường đi bám sát vật nhưng có khe hở, không chạm vùng cấm
   double soft_margin = 0.05;
   double soft_weight = 2.0;
-  // Local map: vật cản siêu âm đã thấy giữ cố định khi còn cách xe ≤ local_radius, xa hơn thì quên
+  // Local map (LocalObstacles): vật cản siêu âm giữ khi còn cách xe ≤ local_radius, xa hơn thì quên; trúng +1 / raycast
+  // xoá −1 (mỗi ô 1 lần / local_dt), vật cản khi ≥ local_on_hits, hết khi về 0, trần local_max_hits
   double local_radius = 2.0;
-  int local_min_hits = 2;          // ô cần ≥ chừng này số đo trúng (lọc số đo lạc)
+  int local_on_hits = 2;
+  int local_max_hits = 5;
+  double local_dt = 0.1;
+  double local_clear_margin = 0.10;   // m: raycast chỉ xoá ô gần cảm biến hơn số đo − chừng này
   double early_replan_dist = 0.45; // m: vật cản trên đường còn xa hơn chừng này -> lập đường vòng ngay khi đang chạy
                                    // (không dừng / quét / chờ); không có đường mới dừng như cũ. 0 = tắt
   double early_replan_period = 1.0;// s giữa hai lần thử lập sớm

@@ -210,7 +210,10 @@ Config Config::load(const std::string &path) {
   get(ob, "soft_margin", c.obstacles.soft_margin);
   get(ob, "soft_weight", c.obstacles.soft_weight);
   get(ob, "local_radius", c.obstacles.local_radius);
-  get(ob, "local_min_hits", c.obstacles.local_min_hits);
+  get(ob, "local_on_hits", c.obstacles.local_on_hits);
+  get(ob, "local_max_hits", c.obstacles.local_max_hits);
+  get(ob, "local_dt", c.obstacles.local_dt);
+  get(ob, "local_clear_margin", c.obstacles.local_clear_margin);
   get(ob, "early_replan_dist", c.obstacles.early_replan_dist);
   get(ob, "early_replan_period", c.obstacles.early_replan_period);
 

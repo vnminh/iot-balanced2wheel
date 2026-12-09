@@ -92,31 +92,44 @@ private:
 // Mặt nạ cấm (CV_8U, 255 = cấm) cùng lưới với g: các điểm vật cản (map) phình đĩa bán kính inflate
 cv::Mat obstacleMask(const TraversedGrid &g, const std::vector<Eigen::Vector2d> &pts, double inflate);
 
-// Bản đồ vật cản CỤC BỘ (local map, frame map): điểm siêu âm đã thấy được giữ cố định (không tự quên theo thời gian,
-// không bị "xoá trống") cho tới khi cách xe xa hơn bán kính local -> quên. Ô (cạnh res) thành vật cản khi được cộng
-// đủ min_hits (một số đo cộng 1 mỗi ô, ô đã xác nhận cộng thẳng min_hits). Tránh: thấy phần trái của vật -> vòng phải
-// -> quên phần trái -> vòng lại trái...
+// Bản đồ vật cản CỤC BỘ (local map, frame map). Mỗi ô (cạnh res) có bộ đếm 0..max_hits:
+//   trúng (hit)     : +1, mỗi ô tối đa 1 lần / min_dt giây (số đo liên tiếp khi đứng yên không độc lập)
+//   raycast (clear) : số đo CÓ VANG ở d -> ô trong chùm hẹp, gần cảm biến hơn d − margin: −1, cũng 1 lần / min_dt
+//   xác nhận        : ô lớp tạm đã chắc -> bộ đếm ≥ on_hits ngay
+// Thành vật cản khi bộ đếm ≥ on_hits, chỉ hết khi về 0 (trễ: vật thật đã chắc cần nhiều lần nhìn xuyên mới mất).
+// "Không vang" KHÔNG xoá (HC-SR04 hay mất vang ở mặt xiên / mềm). Không tự quên theo thời gian; ô cách xe xa hơn
+// bán kính local thì quên (keepWithin). Tránh: thấy nửa trái vật -> vòng phải -> quên nửa trái -> vòng lại trái...
 class LocalObstacles {
 public:
-  explicit LocalObstacles(double res = 0.05, int min_hits = 2) : res_(res), min_hits_(std::max(1, min_hits)) {}
-  void configure(double res, int min_hits) { res_ = res, min_hits_ = std::max(1, min_hits), clear(); }
-  // Các điểm của MỘT số đo (mỗi ô chỉ cộng một lần dù nhiều điểm rơi vào); confirmed: ô xác nhận luôn
-  void add(const std::vector<Eigen::Vector2d> &pts, bool confirmed = false);
+  explicit LocalObstacles(double res = 0.05, int on_hits = 2, int max_hits = 5, double min_dt = 0.1) {
+    configure(res, on_hits, max_hits, min_dt);
+  }
+  void configure(double res, int on_hits, int max_hits, double min_dt) {
+    res_ = res, on_ = std::max(1, on_hits), max_ = std::max(on_, max_hits), dt_ = std::max(0.0, min_dt);
+    clear();
+  }
+  // Các điểm "trúng" của MỘT số đo lúc t (nhiều điểm cùng ô chỉ cộng một lần)
+  void hit(const std::vector<Eigen::Vector2d> &pts, double t);
+  void confirm(const std::vector<Eigen::Vector2d> &pts);
+  // Raycast: số đo có vang ở khoảng d từ cảm biến (frame map) -> trừ ô trong |góc| ≤ half, cách < d − margin
+  void clearRay(const Pose2 &sensor, double d, double half, double margin, double t);
   void clear() { cells_.clear(), pts_.clear(); }
   void eraseDisc(const Eigen::Vector2d &c, double r);
   void keepWithin(const Eigen::Vector2d &c, double r);   // quên ô cách c xa hơn r
-  const std::vector<Eigen::Vector2d> &points() const { return pts_; }   // tâm ô đã thành vật cản
+  const std::vector<Eigen::Vector2d> &points() const { return pts_; }   // tâm ô đang là vật cản
 
 private:
   struct Cell {
     int n = 0;
     bool on = false;
+    double t_hit = -1e18, t_clr = -1e18;
   };
   long long key(const Eigen::Vector2d &p) const;
-  void removeIf(const std::function<bool(const Eigen::Vector2d &)> &drop);
   Eigen::Vector2d center(long long k) const;
-  double res_;
-  int min_hits_;
+  void removeIf(const std::function<bool(const Eigen::Vector2d &)> &drop);
+  void rebuild();
+  double res_ = 0.05, dt_ = 0.1;
+  int on_ = 2, max_ = 5;
   std::unordered_map<long long, Cell> cells_;
   std::vector<Eigen::Vector2d> pts_;
 };

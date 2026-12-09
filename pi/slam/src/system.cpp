@@ -73,7 +73,8 @@ SlamSystem::SlamSystem(const Config &cfg, const Options &opt, Emit emit)
       lop_(LogOddsParams::from(cfg.obstacles)),
       temp_(cfg.obstacles.resolution, cfg.obstacles.temp_tau),
       static_(cfg.obstacles.resolution),
-      local_(cfg.obstacles.resolution, cfg.obstacles.local_min_hits) {
+      local_(cfg.obstacles.resolution, cfg.obstacles.local_on_hits, cfg.obstacles.local_max_hits,
+             cfg.obstacles.local_dt) {
   if (!opt_.shm_dir.empty()) {
     std::error_code ec;
     fs::create_directories(opt_.shm_dir, ec);
@@ -750,28 +751,30 @@ void SlamSystem::onSonar(const SonarRecord &r) {
   if (std::fabs(pitch_) > deg2rad(cfg_.sonar.max_pitch_deg)) return;   // chùm có thể đang quét sàn
   const SonarSensor &ss = sonar_geom_.sensors[r.idx];
   const Pose2 sensor = interp(r.t).odom * ss.mount;
-  if (r.mm != SONAR_NO_ECHO && r.mm / 1000.0 <= cfg_.obstacles.replan_sonar_range) {
-    recent_hits_.push_back({r.t, sensor, float(r.mm / 1000.0), float(ss.half)});
-    const double keep = std::max(cfg_.obstacles.replan_memory_s, cfg_.sonar.fresh_s);
-    while (!recent_hits_.empty() && (r.t - recent_hits_.front().t > keep || recent_hits_.size() > 3000))
-      recent_hits_.pop_front();
-    {   // local map: phần giữa chùm (±half/3), giữ tới khi xe đi xa
-      Pose2 mo;
-      {
-        std::lock_guard<std::mutex> lk(m_);
-        mo = T_map_odom_;
-      }
-      const Pose2 sp = mo * sensor;
-      const double dd = r.mm / 1000.0, half = ss.half / 3;
+  if (r.mm != SONAR_NO_ECHO) {
+    const double dd = r.mm / 1000.0, half = ss.half / 3;   // local map: chỉ phần giữa chùm (±half/3)
+    Pose2 mo;
+    {
+      std::lock_guard<std::mutex> lk(m_);
+      mo = T_map_odom_;
+    }
+    const Pose2 sp = mo * sensor;
+    const size_t n0 = local_.points().size();
+    // Raycast: có vang ở dd -> khoảng trước đó trống, trừ ô local map trong chùm hẹp (không vang thì không xoá)
+    local_.clearRay(sp, dd, half, cfg_.obstacles.local_clear_margin, r.t);
+    if (dd <= cfg_.obstacles.replan_sonar_range) {
+      recent_hits_.push_back({r.t, sensor, float(dd), float(ss.half)});
+      const double keep = std::max(cfg_.obstacles.replan_memory_s, cfg_.sonar.fresh_s);
+      while (!recent_hits_.empty() && (r.t - recent_hits_.front().t > keep || recent_hits_.size() > 3000))
+        recent_hits_.pop_front();
       std::vector<Eigen::Vector2d> pts;
       for (int i = 0; i < 5; i++) {
         const double a = -half + 2 * half * i / 4;
         pts.push_back(sp * Eigen::Vector2d(dd * std::cos(a), dd * std::sin(a)));
       }
-      const size_t n0 = local_.points().size();
-      local_.add(pts);
-      if (local_.points().size() != n0) obst_cache_t_ = -1e9;
+      local_.hit(pts, r.t);
     }
+    if (local_.points().size() != n0) obst_cache_t_ = -1e9;
   }
   // Cổng: số đo khi cảm biến đứng yên lặp lại đúng một cung, không độc lập -> chỉ nhận khi đã dời / xoay
   // Ngoại lệ: số đo TRÚNG gần khi đứng yên vẫn nhận, thưa theo gate_time (vật vừa chắn trước mặt xe đang dừng)
@@ -851,7 +854,7 @@ size_t SlamSystem::staticObsCount() const {
 const std::vector<Eigen::Vector2d> &SlamSystem::obstaclePointsMap() {
   if (t_ - obst_cache_t_ < 0.2) return obst_cache_;
   obst_cache_ = obstaclesStatic();
-  local_.add(obstaclesTemp(), true);   // ô lớp tạm đã xác nhận: giữ trong local map (lớp tạm tự quên / bị xoá trống)
+  local_.confirm(obstaclesTemp());   // ô lớp tạm đã xác nhận: giữ trong local map (lớp tạm tự quên / bị xoá trống)
   Eigen::Vector2d robot;
   {
     std::lock_guard<std::mutex> lk(m_);
