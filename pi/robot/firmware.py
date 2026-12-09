@@ -117,6 +117,9 @@ class Firmware:
         self.share_uart0 = bool(fc.get("share_uart0", True))      # dây Pi đang nối UART0 (LINK_UART 0)
         self.release_tx = fc.get("release_tx", "pinctrl set 14 ip pn")
         self.restore_tx = fc.get("restore_tx", "pinctrl set 14 a0 pn")
+        # Nạp bằng tay (BOOT + EN): esptool mặc định chỉ thử 7 lần (~5 s), không kịp bấm nút trên xe đã đóng vỏ.
+        # 40 lần ~ 30 s: bấm BOOT/EN lúc log hiện "Connecting...." là được (đã thử trên xe 09/12/2026).
+        self.manual_attempts = int(fc.get("manual_connect_attempts", 40))
         self.emit: Callable[[dict], None] = lambda m: None
         self.job: Optional[dict] = None
         self.log: deque = deque(maxlen=1500)   # nhật ký build / nạp: [text, cr]
@@ -552,14 +555,17 @@ class Firmware:
                 released = await self._exec(shlex.split(self.release_tx)) == 0
             chip = t["chip"].upper()
             if manual:
-                self._line(f"{chip} phải ở CHẾ ĐỘ NẠP: giữ nút BOOT (FLASH), nhấn-thả EN (RST), rồi thả BOOT")
+                self._line(f"▶ Khi log hiện \"Connecting....\" (chờ tối đa ~{self.manual_attempts * 3 // 4} s): "
+                           f"giữ BOOT → nhấn-thả EN (RST) → thả BOOT. Đèn xanh trên {chip} tắt = đã vào chế độ nạp")
             esp, ver = self.esptool()
             m = re.search(r"esptool (\d+)\.", ver)
             # esptool 5.x đổi tên tham số sang gạch ngang (tên cũ vẫn chạy nhưng in cảnh báo)
             n = (lambda s: s.replace("_", "-")) if m and int(m.group(1)) >= 5 else (lambda s: s)
             cmd = esp + ["--chip", t["chip"], "--port", port, "--baud", str(baud),
-                         "--before", n("no_reset" if manual else "default_reset"), "--after", n("hard_reset"),
-                         n(args[0])] + args[1:]
+                         "--before", n("no_reset" if manual else "default_reset"), "--after", n("hard_reset")]
+            if manual:
+                cmd += ["--connect-attempts", str(self.manual_attempts)]
+            cmd += [n(args[0])] + args[1:]
             ok = await self._exec(cmd) == 0
             if ok and manual and args[0] == "write_flash":   # args giữ tên cũ, cmd mới đổi
                 self._line(f"Nạp xong: NHẤN EN (RST) trên {chip} để chạy firmware mới")

@@ -40,6 +40,7 @@ def main() -> int:
     ap.add_argument("--baud", "-b", type=int, default=115200)
     ap.add_argument("--before", default="default_reset")
     ap.add_argument("--after", default="hard_reset")
+    ap.add_argument("--connect-attempts", type=int, default=7)
     ap.add_argument("command")
     ap.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args()
