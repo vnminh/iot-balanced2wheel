@@ -176,6 +176,89 @@
   ol.steps { padding-left: 18px; margin: 0 0 10px; color: var(--muted); } ol.steps li { margin-bottom: 4px; }
   [hidden] { display: none !important; }
 
+  /* ---------- tab: Bản đồ / Firmware ---------- */
+  .tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(255,255,255,.04);
+    border: 1px solid var(--line); flex: none; }
+  .tabs button { padding: 4px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { background: var(--accent); color: #031018; }
+  .tabs .busy { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+  body.tab-fw :is(#vMap, #vCam, #warns, #tools, #drawer, #pad, #telem, #gotoCard, #legend) { display: none !important; }
+  body:not(.tab-fw) #fwPage { display: none; }
+
+  #fwPage { position: absolute; left: var(--gap); right: var(--gap); top: 60px; bottom: var(--gap); z-index: 5;
+    display: grid; grid-template-columns: 260px minmax(0, 1fr) 360px; gap: var(--gap); }
+  .fwCol { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; min-width: 0; }
+  .fwRight { overflow-y: auto; }
+  .card { padding: 12px; }
+  .card h4 { margin: 0 0 10px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 20px; }
+  .card h4 .btn { padding: 3px 10px; text-transform: none; letter-spacing: 0; font-size: 12px; }
+  .mcu { display: block; width: 100%; text-align: left; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.03); }
+  .mcu.on { border-color: var(--accent); background: rgba(60,198,255,.08); }
+  .mcu b { display: block; } .mcu small { display: block; color: var(--muted); font-size: 11.5px; }
+  .tools { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; margin-top: 10px; }
+  .tools span:nth-child(odd) { color: var(--muted); } .tools span:nth-child(even) { text-align: right; font-family: var(--mono); }
+  .tree { overflow-y: auto; flex: 1; min-height: 0; font: 12px/1.3 var(--mono); margin: 0 -4px; }
+  .tree .dir { color: var(--dim); padding: 8px 8px 3px; font-size: 11px; }
+  .tree button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 5px; text-align: left; }
+  .tree button:hover { background: rgba(255,255,255,.05); }
+  .tree button.on { background: rgba(60,198,255,.14); color: var(--accent); }
+  .tree button small { color: var(--dim); white-space: nowrap; }
+  #fwEditorCard { display: flex; flex-direction: column; min-height: 0; flex: 3; overflow: hidden; }
+  .edHd { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .edHd .path { font-family: var(--mono); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .edHd .btn { padding: 4px 10px; }
+  .edBody { flex: 1; display: flex; min-height: 0; background: #070a0e; }
+  /* cột số dòng: cùng font / line-height / padding-top với #fwCode, cuộn theo #fwCode (JS) */
+  #fwLines { margin: 0; padding: 10px 8px 60px 10px; font: 12.5px/1.55 var(--mono); color: var(--dim); text-align: right;
+    white-space: pre; overflow: hidden; user-select: none; border-right: 1px solid var(--line); min-width: 4ch; flex: none; }
+  #fwLines b { color: var(--accent); font-weight: 400; }
+  #fwCode { flex: 1; width: 100%; min-width: 0; min-height: 0; resize: none; border: 0; outline: 0; background: #070a0e; color: var(--text);
+    font: 12.5px/1.55 var(--mono); padding: 10px 12px; tab-size: 2; white-space: pre; overflow: auto; }
+  #fwCode[readonly] { color: #c3cdd9; }
+  .edHd .lnpos { font: 11.5px var(--mono); color: var(--dim); white-space: nowrap; }
+  .fwSerCtl { display: flex; gap: 6px; align-items: center; }
+  .fwSerCtl select { padding: 2px 4px; font-size: 12px; width: auto; text-transform: none; letter-spacing: 0; }
+  .lg-ser { color: #d6e2ee; }
+  #fwLogCard { flex: 2; display: flex; flex-direction: column; min-height: 0; }
+  #fwJob { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--text); font-weight: 600;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fwLogHd { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .fwTabs { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(255,255,255,.05); flex: none; }
+  .fwTabs button { padding: 3px 10px; border-radius: 5px; font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--muted); }
+  .fwTabs button.on { background: rgba(60,198,255,.16); color: var(--accent); }
+  .fwTabs .live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 5px; vertical-align: 1px; }
+  .fwTabs .unread { background: var(--warn); }
+  .fwLogBox { flex: 1; min-height: 120px; overflow: auto; font: 11.5px/1.5 var(--mono); background: #05080b; border-radius: 7px;
+    padding: 8px 10px; white-space: pre-wrap; word-break: break-all; color: var(--muted); }
+  #fwLog:empty::before { content: "Chưa có tác vụ. Build hoặc nạp để xem nhật ký ở đây."; color: var(--dim); }
+  #fwSerLog { color: #d6e2ee; }
+  #fwSerLog:empty::before { content: "Serial chưa mở. Chọn cổng ở khung Nạp rồi bấm \"Mở cổng\" (hoặc nạp với ô \"Mở Serial sau khi nạp\")."; color: var(--dim); }
+  .lg-cmd { color: var(--accent); } .lg-ok { color: var(--ok); } .lg-er { color: #ff8a98; } .lg-wr { color: #ffd58a; }
+  .frm { display: grid; gap: 10px; }
+  .frm label:not(.chk):not(.btn) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  .frm .field { margin-bottom: 0; }
+  select.field { appearance: auto; }
+  .chk { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; cursor: pointer; }
+  .chk input { margin-top: 2px; accent-color: var(--accent); }
+  .chk small { display: block; color: var(--dim); font-size: 11.5px; }
+  .boothint { border: 1px solid rgba(255,178,36,.45); background: rgba(255,178,36,.1); color: #ffd58a; border-radius: 7px;
+    padding: 8px 10px; font-size: 12px; }
+  .boothint ol { margin: 4px 0 0; padding-left: 18px; }
+  .fwWarn { font-size: 12px; color: #ffd58a; }
+  .fwWarn:empty { display: none; }
+  #fwFlashCard.drop { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(60,198,255,.35); }
+
+  @media (max-width: 1100px) {
+    #fwPage { grid-template-columns: 1fr; overflow-y: auto; align-content: start; }
+    .fwCol { min-height: auto; }
+    .tree { max-height: 220px; }
+    #fwEditorCard { height: 55vh; flex: none; }
+    #fwLogCard { height: 40vh; flex: none; }
+    .fwRight { overflow: visible; }
+  }
   @media (max-width: 1000px) {
     #gotoCard { max-width: none; min-width: 0; left: calc(244px + 2 * var(--gap)); right: calc(330px + 2 * var(--gap)); transform: none; flex-wrap: wrap; }
     #warns { width: calc(100% - 24px); top: 108px; }
@@ -216,6 +299,10 @@
 
   <header id="top" class="glass">
     <div class="brand">IOT-CK GCS</div>
+    <div class="tabs" id="tabs">
+      <button data-tab="map" class="on">Bản đồ</button>
+      <button data-tab="fw">Firmware<span class="busy" id="fwBusyDot" hidden></span></button>
+    </div>
     <div class="chips">
       <span class="chip" id="cConn"><span class="dot"></span>Đang kết nối…</span>
       <span class="chip mode" id="cMode">MANUAL</span>
@@ -305,6 +392,88 @@
     <div class="row" id="gBtns"></div>
   </div>
 
+  <!-- ---------------- tab Firmware: mã nguồn + build + nạp vi điều khiển ---------------- -->
+  <main id="fwPage">
+    <div class="fwCol">
+      <section class="glass card">
+        <h4>Vi điều khiển</h4>
+        <div id="fwTargets" class="frm"></div>
+        <div class="tools" id="fwTools"></div>
+      </section>
+      <section class="glass card" style="flex:1; display:flex; flex-direction:column; min-height:0">
+        <h4>Mã nguồn <button class="link" id="fwReload">tải lại</button></h4>
+        <div class="tree" id="fwTree"></div>
+      </section>
+    </div>
+    <div class="fwCol">
+      <section class="glass" id="fwEditorCard">
+        <div class="edHd">
+          <span class="path" id="fwPath">Chọn file bên trái</span>
+          <span class="tag no" id="fwDirty" hidden>chưa lưu</span>
+          <span class="lnpos" id="fwLnPos" title="Ctrl+G: tới dòng"></span>
+          <button class="btn" id="fwEdit" disabled>Sửa</button>
+          <button class="btn" id="fwRevert" hidden>Huỷ sửa</button>
+          <button class="btn primary" id="fwSave" hidden title="Ctrl+S">Lưu</button>
+        </div>
+        <div class="edBody">
+          <pre id="fwLines" aria-hidden="true">1</pre>
+          <textarea id="fwCode" readonly spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
+        </div>
+      </section>
+      <section class="glass card" id="fwLogCard">
+        <h4><span class="fwLogHd">
+            <span class="fwTabs"><button data-lt="log" class="on">Nhật ký</button><button data-lt="ser">Serial<span class="live" id="fwSerDot" hidden></span></button></span>
+            <span id="fwJob"></span></span>
+          <span class="fwSerCtl">
+            <select class="field" id="fwSerBaud" title="Baud của Serial.begin() trong firmware"><option>9600</option><option>74880</option><option selected>115200</option><option>230400</option><option>460800</option></select>
+            <button class="btn" id="fwSer" title="Mở cổng đang chọn ở khung Nạp, reset board và hiện Serial.print ở tab Serial">Mở cổng</button>
+            <button class="btn" id="fwSerRst" hidden title="Reset board qua RTS (như bấm nút RST)">Reset board</button>
+            <button class="btn" id="fwSerClr" hidden title="Xoá màn hình Serial">Xoá</button>
+            <button class="btn danger" id="fwSerStop" hidden title="Đóng cổng Serial">Dừng</button>
+            <button class="btn danger" id="fwCancel" hidden>Huỷ</button>
+          </span></h4>
+        <div class="fwLogBox" id="fwLog"></div>
+        <div class="fwLogBox" id="fwSerLog" hidden></div>
+      </section>
+    </div>
+    <div class="fwCol fwRight">
+      <section class="glass card">
+        <h4>1 · Build (PlatformIO)</h4>
+        <div class="frm">
+          <label>Chương trình (env trong platformio.ini)<select class="field" id="fwEnv"></select></label>
+          <div class="hint" id="fwEnvDesc"></div>
+          <div class="row"><button class="btn" id="fwBuild">Build</button><button class="btn primary" id="fwBuildFlash">Build &amp; nạp</button></div>
+        </div>
+      </section>
+      <section class="glass card" id="fwFlashCard">
+        <h4>2 · Nạp (USB / UART / WiFi)</h4>
+        <div class="frm">
+          <label>File nạp<select class="field" id="fwImage"></select></label>
+          <div class="row">
+            <label class="btn" style="cursor:pointer">Tải file .bin lên<input type="file" id="fwFile" accept=".bin" hidden></label>
+            <button class="link" id="fwDelImg" hidden>xoá file này</button>
+          </div>
+          <div class="hint" id="fwUpSt">Hoặc kéo thả file .bin vào khung này.</div>
+          <label id="fwOffWrap" hidden><span id="fwOffLbl">Địa chỉ nạp</span><input class="field num" id="fwOffset" placeholder="tự nhận"></label>
+          <label class="chk" id="fwFullWrap"><input type="checkbox" id="fwFull"><span>Nạp đầy đủ (bootloader + bảng phân vùng + app)<small>Chỉ cần với ESP32 mới hoặc khi đổi bảng phân vùng</small></span></label>
+          <label>Cổng<span class="row" style="flex-wrap:nowrap"><select class="field" id="fwPort"></select><button class="btn" id="fwPortRf" title="Quét lại cổng">↻</button></span></label>
+          <label id="fwBaudWrap">Tốc độ nạp (baud)<select class="field" id="fwBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
+          <label class="chk" id="fwManualWrap"><input type="checkbox" id="fwManual"><span>Vào chế độ nạp bằng tay (BOOT + EN)<small>Bắt buộc khi nạp qua dây UART của Pi (Pi không nối chân EN / IO0)</small></span></label>
+          <label class="chk" id="fwMonWrap"><input type="checkbox" id="fwMonAfter" checked><span>Mở Serial sau khi nạp<small>Nạp xong tự mở cổng, reset board và hiện Serial.print ở tab Serial (bấm tab Nhật ký để xem lại log nạp)</small></span></label>
+          <div class="boothint" id="fwBootHint" hidden>Trước khi bấm <b>Nạp</b>:
+            <ol><li>Giữ nút <b>BOOT</b> (IO0) trên ESP32</li><li>Nhấn rồi thả <b>EN</b> (RST)</li><li>Thả <b>BOOT</b></li></ol>
+            Nạp xong nhấn <b>EN</b> một lần để chạy firmware mới.</div>
+          <div class="fwWarn" id="fwWarn"></div>
+          <div class="row"><button class="btn primary" id="fwFlash">Nạp</button><button class="btn" id="fwChip">Đọc chip</button></div>
+        </div>
+      </section>
+      <section class="glass card">
+        <h4>Kết nối robotd ↔ ESP32</h4>
+        <div class="hint" id="fwLink">—</div>
+      </section>
+    </div>
+  </main>
+
   <div class="legend" id="legend">Bấm vào vùng đã đi để đặt điểm đến · M: nhiệm vụ nhiều điểm · kéo để di chuyển · cuộn/chụm để phóng to · lưới 1 m</div>
   <div id="toast"></div>
 
@@ -345,6 +514,7 @@
   let view = { cx: 0, cy: 0, scale: 80 };  // pixel / m
   let mainView = "map", pendingPin = null, nav = { state: "idle" }, drawerMode = null, calibOut = "";
   let missionMode = false, missionPts = [];   // chế độ nhiệm vụ: chuỗi điểm người dùng chọn (chưa gửi)
+  let tab = "map";                            // "map" | "fw" (tab Firmware)
   const NAV_ACTIVE = ["following", "rotating", "final_rotate", "blocked"];
   const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
@@ -697,6 +867,7 @@
   const isTyping = (el) => el && (el.isContentEditable || el.tagName === "TEXTAREA" ||
     (el.tagName === "INPUT" && !["range", "button", "checkbox"].includes(el.type)));
   window.addEventListener("keydown", (e) => {
+    if (tab === "fw") return;   // tab Firmware: phím không lái xe
     if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") {
       if (NAV_ACTIVE.includes(nav.state)) send({ type: "goto_cancel" });
@@ -953,6 +1124,7 @@
       $("kObst").textContent = ss ? `${ss.static} / ${ss.temp} ô · ${(sl.nav && sl.nav.replans) || 0}` : "—"; }
     renderGoto();
     if (["save", "log", "places"].includes(drawerMode)) renderDrawer(false);
+    if (tab === "fw") fwLink();
     needDraw = true;
   }
 
@@ -997,11 +1169,370 @@
         case "reply": onReply(m); break;
         case "maps": mapsList = m.items; if (drawerMode === "maps") renderDrawer(true); break;
         case "obstacles": obst = m; needDraw = true; break;
+        case "fw_log": case "fw_ser": case "fw_job": case "fw_images": fwMsg(m); break;
       }
     };
   }
+  // ------------------------------------------------------------ tab Firmware
+  // Mã nguồn các vi điều khiển (firmware/), build bằng PlatformIO, nạp bằng esptool hoặc qua WiFi (OTA) (pi/robot/firmware.py)
+  const FW = { info: null, tid: null, files: [], path: null, orig: "", editing: false, job: null, tree: null, lastCr: false, portSet: false, extraPorts: [], lastPort: "", logTab: "log", bjob: null, mjob: null, serUnread: false, nLines: 0 };
+  function setTab(t) {
+    if (t === tab) return;
+    tab = t;
+    document.body.classList.toggle("tab-fw", t === "fw");
+    document.querySelectorAll("#tabs [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    if (t === "fw") { stopKeys(); if (drawerMode) openDrawer(null); fwRefresh(); }
+    else { resize(); needDraw = true; }
+    history.replaceState(null, "", t === "fw" ? "#firmware" : location.pathname + location.search);
+  }
+  document.querySelectorAll("#tabs [data-tab]").forEach((b) => b.onclick = () => { b.blur(); setTab(b.dataset.tab); });
+
+  async function api(method, url, body) {
+    const o = { method, headers: {} };
+    if (body instanceof FormData) o.body = body;
+    else if (typeof body === "string") { o.body = body; o.headers["Content-Type"] = "text/plain; charset=utf-8"; }
+    else if (body) { o.body = JSON.stringify(body); o.headers["Content-Type"] = "application/json"; }
+    const r = await fetch(url, o);
+    const d = (r.headers.get("Content-Type") || "").includes("json") ? await r.json() : await r.text();
+    if (!r.ok) throw new Error((d && d.msg) || `${r.status} ${r.statusText}`);
+    return d;
+  }
+  const curT = () => FW.info && FW.info.targets.find((t) => t.id === FW.tid);
+  const kb = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} kB`;
+  const hhmm = (s) => { const d = new Date(s * 1000); return d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" }) + " " + d.toTimeString().slice(0, 5); };
+  function fillSelect(sel, items, prefer) {
+    const prev = sel.value, k = JSON.stringify(items);
+    if (sel.dataset.k !== k) { sel.innerHTML = items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(""); sel.dataset.k = k; }
+    const has = (v) => items.some(([x]) => x === v);
+    sel.value = has(prev) && prev ? prev : has(prefer) ? prefer : (items[0] ? items[0][0] : "");
+  }
+
+  async function fwRefresh() {
+    try { FW.info = await api("GET", "/api/fw"); }
+    catch (e) { toast("Không tải được thông tin firmware: " + e.message, 4500); return; }
+    const I = FW.info;
+    if (!I.targets.find((t) => t.id === FW.tid)) FW.tid = I.targets[0] && I.targets[0].id;
+    FW.job = I.job; FW.bjob = I.bjob; FW.mjob = I.mjob; fwLogSet(I.log || []); fwSerSet(I.serlog || []);
+    renderFw();
+    if (FW.tree !== FW.tid) loadTree();
+  }
+
+  function renderFw() {
+    const I = FW.info, t = curT(); if (!I) return;
+    $("fwTargets").innerHTML = I.targets.map((x) => `<button class="mcu ${x.id === FW.tid ? "on" : ""}" data-tid="${esc(x.id)}">
+      <b>${esc(x.name)} <span class="tag ${x.exists ? "ok" : "no"}">${esc(x.chip)}</span></b><small>${esc(x.role)}</small></button>`).join("");
+    const T = I.tools;
+    $("fwTools").innerHTML = `<span>PlatformIO</span><span style="color:${T.pio ? "var(--ok)" : "var(--warn)"}">${T.pio ? "có" : "chưa cài"}</span>
+      <span>esptool</span><span style="color:${T.esptool ? "var(--ok)" : "var(--warn)"}">${esc(T.esptool || "chưa cài")}</span>`;
+    if (!t) return;
+    fillSelect($("fwEnv"), t.envs.map((e) => [e.name, e.name + (e.name === t.default_env ? " (mặc định)" : "")]), t.default_env);
+    const imgs = t.images.map((m) => [m.id, `${m.name} · ${kb(m.size)} · ${hhmm(m.mtime)}${m.kind === "merged" ? " · ảnh gộp" : m.kind === "unknown" ? " · ?" : ""}`]);
+    fillSelect($("fwImage"), imgs.length ? imgs : [["", "— chưa có: build hoặc tải .bin lên —"]], `build:${t.default_env}`);
+    // board có OTA (ESP8266 A / B): cổng "WiFi" đứng đầu; chọn sẵn khi không có cổng USB nào đang cắm
+    const ota = t.ota ? [[t.ota, `${t.ota} · WiFi OTA (không cần cắm dây)`]] : [];
+    const ports = ota.concat(I.ports.map((p) => [p.device, p.device + (p.desc ? ` · ${p.desc}` : "")]))
+      .concat(FW.extraPorts.filter((d) => d !== t.ota && !I.ports.some((p) => p.device === d)).map((d) => [d, `${d} · nhập tay`]))
+      .concat([["__custom", "Nhập cổng khác… (vd ota://192.168.1.60, socket://127.0.0.1:7001)"]]);
+    const pref = I.ports.find((p) => p.usb && /CP210|CH34|UART|USB/i.test(p.desc)) || I.ports.find((p) => p.usb) || I.ports[0];
+    fillSelect($("fwPort"), ports, t.ota && !(pref && pref.usb) ? t.ota : (pref && pref.device) || t.ota);
+    if (!FW.portSet) { $("fwBaud").value = String(I.flash_baud); FW.portSet = true; onPortChange(); }
+    renderFwForm(); renderJob(); fwLink();
+  }
+
+  const selImage = () => { const t = curT(); return t && t.images.find((m) => m.id === $("fwImage").value); };
+  const selPort = () => FW.info && FW.info.ports.find((p) => p.device === $("fwPort").value);
+  const isOta = () => $("fwPort").value.startsWith("ota://");
+  function onPortChange() {
+    if ($("fwPort").value === "__custom") {   // cổng không quét được: socket://, rfc2217://, /dev/ttyX…
+      const d = (prompt("Cổng nạp (vd COM5, /dev/ttyUSB1, ota://192.168.1.60 = qua WiFi, socket://127.0.0.1:7001):", FW.extraPorts[0] || "") || "").trim();
+      if (d && !FW.extraPorts.includes(d)) FW.extraPorts.unshift(d);
+      FW.lastPort = d || FW.lastPort; renderFw(); $("fwPort").value = d || FW.lastPort || "";
+    }
+    FW.lastPort = $("fwPort").value;
+    const p = selPort(); $("fwManual").checked = !!p && !p.usb && !isOta(); renderFwForm();
+  }
+  function renderFwForm() {
+    const t = curT(); if (!t) return;
+    const env = (t.envs.find((e) => e.name === $("fwEnv").value) || {});
+    $("fwEnvDesc").textContent = env.desc || "";
+    const img = selImage(), up = img && img.id.startsWith("upload:");
+    $("fwOffWrap").hidden = !up; $("fwDelImg").hidden = !up;
+    $("fwOffLbl").textContent = t.chip === "esp8266" ? "Địa chỉ nạp (trống = tự nhận: ESP8266 nạp ở 0x0)"
+      : "Địa chỉ nạp (trống = tự nhận: app 0x10000, ảnh gộp 0x0)";
+    if (up) $("fwOffset").placeholder = img.offset !== null ? `tự nhận: 0x${img.offset.toString(16)}` : `không nhận ra, nhập vd 0x${t.app_offset.toString(16)}`;
+    const ota = isOta();
+    if (ota) $("fwManual").checked = false;
+    $("fwFullWrap").hidden = !(img && img.full) || ota;
+    $("fwBaudWrap").hidden = $("fwManualWrap").hidden = ota;
+    $("fwBootHint").hidden = !$("fwManual").checked;
+    // Serial sau khi nạp: chỉ với cổng USB / serial riêng (không qua WiFi, không phải UART robotd đang dùng)
+    $("fwMonWrap").hidden = ota || !!(selPort() && selPort().link);
+    $("fwChip").textContent = ota ? "Hỏi qua WiFi" : "Đọc chip";
+    const p = selPort(), W = [];
+    const envOf = (id) => id && id.startsWith("build:") ? id.slice(6) : null;
+    const testEnv = (e) => e && e !== t.main_env;
+    for (const r of t.missing || []) W.push(`Thiếu ${r} (WiFi…): bấm Build sẽ tạo từ file mẫu để bạn điền.`);
+    if (t.pi_uart) {
+      if (testEnv(envOf(img && img.id)) || testEnv($("fwEnv").value)) W.push(`Env test dùng chung UART0 với Pi: robotd sẽ không nhận IMU cho tới khi nạp lại env ${t.main_env}.`);
+      if (p && p.link) W.push("Nạp qua dây UART của Pi: robotd tạm đóng UART, xe dừng trong lúc nạp.");
+      else if (p && FW.info.link.open) W.push("Pi đang nối UART0 của ESP32: robotd tạm đóng UART và thả GPIO14 trong lúc nạp qua USB.");
+    } else if (p && p.link) W.push(`${t.name} không nối dây UART của Pi: chọn cổng WiFi OTA hoặc cổng USB của nó.`);
+    if (ota) {
+      W.push(`Nạp qua WiFi: ${t.chip.toUpperCase()} nhận file, tự kiểm tra rồi khởi động lại (board ngưng vài giây). Lỗi giữa chừng thì vẫn chạy firmware cũ.`);
+      W.push("Máy đang chạy web này (Pi / laptop) phải cùng mạng LAN với board. Mật khẩu: OTA_PASS trong secrets.h của máy này, giống lúc build firmware đang chạy.");
+      if (img && img.kind !== "app") W.push("Qua WiFi chỉ nạp được ảnh app (firmware.bin), không nạp ảnh gộp / bootloader.");
+      if (t.ota && $("fwPort").value === t.ota) W.push(`Lần đầu (board chưa có firmware hỗ trợ OTA${t.chip === "esp8266" ? ", bản < 1.1" : ""}) phải nạp qua USB một lần.`);
+    }
+    if (t.chip === "esp8266" && !ota) {
+      if (p && !p.usb) W.push(`${t.name} nạp qua cổng USB của NodeMCU (COMx / /dev/ttyUSBx), không phải cổng này.`);
+      else W.push("NodeMCU tự vào chế độ nạp qua USB, không cần bấm nút. Không thấy cổng: cắm lại cáp (cáp phải có dây dữ liệu), cài driver CH340 / CP2102, rồi bấm ↻.");
+    }
+    if (img && img.kind === "unknown") W.push("File .bin không có header ESP (0xE9): kiểm tra lại, nhập địa chỉ nạp.");
+    $("fwWarn").innerHTML = W.map((w) => `<div>• ${esc(w)}</div>`).join("");
+    renderButtons();
+  }
+  const monRunning = () => FW.job && FW.job.state === "running" && FW.job.kind === "monitor";
+  function renderButtons() {
+    // Serial monitor không chặn build / nạp: server tự đóng cổng Serial trước
+    const I = FW.info, run = FW.job && FW.job.state === "running" && !monRunning();
+    const pio = I && I.tools.pio, et = I && (I.tools.esptool || isOta()), port = !!$("fwPort").value;
+    const p = selPort();
+    $("fwSer").disabled = run || !port || isOta() || $("fwPort").value === "__custom" || !!(p && p.link && I.link.open);
+    $("fwSer").title = $("fwSer").disabled && p && p.link ? "Cổng này là UART của robotd" : "Mở cổng đang chọn ở khung Nạp, reset board và hiện Serial.print ở đây";
+    $("fwBuild").disabled = run || !pio || !$("fwEnv").value;
+    $("fwBuildFlash").disabled = run || !pio || !et || !port;
+    $("fwFlash").disabled = run || !et || !port || !$("fwImage").value;
+    $("fwChip").disabled = run || !et || !port;
+    $("fwSave").disabled = run;
+    $("fwBuild").title = pio ? "" : "Chưa cài PlatformIO: pip install platformio";
+    $("fwFlash").title = $("fwChip").title = et ? "" : "Chưa cài esptool: pip install esptool";
+  }
+  // khung dưới có 2 tab: "Nhật ký" (build / nạp, FW.bjob) và "Serial" (Serial.print của board, FW.mjob)
+  function renderJob() {
+    const j = FW.job, run = j && j.state === "running", mon = run && j.kind === "monitor", ser = FW.logTab === "ser";
+    const ST = { running: ["lg-wr", "đang chạy…"], ok: ["lg-ok", "xong"], error: ["lg-er", "lỗi"], cancelled: ["lg-wr", "đã huỷ"] };
+    const show = ser ? FW.mjob : FW.bjob;
+    const st = show && (ser ? (show.state === "running" ? ["lg-ok", "đang mở"] : show.state === "error" ? ST.error : ["", "đã đóng"]) : ST[show.state]);
+    $("fwJob").innerHTML = show ? `${esc(show.title)} · <span class="${st[0]}">${st[1]}</span>` : "";
+    $("fwCancel").hidden = !run || mon; $("fwBusyDot").hidden = !run || mon;
+    $("fwSerStop").hidden = !mon; $("fwSerRst").hidden = !mon; $("fwSer").hidden = mon;
+    $("fwSerBaud").disabled = mon; $("fwSerClr").hidden = !ser;
+    $("fwSerDot").hidden = !mon && !FW.serUnread; $("fwSerDot").classList.toggle("unread", !mon && !!FW.serUnread);
+    document.querySelectorAll(".fwTabs [data-lt]").forEach((b) => b.classList.toggle("on", b.dataset.lt === FW.logTab));
+    $("fwLog").hidden = ser; $("fwSerLog").hidden = !ser;
+    if (FW.info) renderButtons();
+  }
+  function setLogTab(t) {
+    FW.logTab = t; if (t === "ser") FW.serUnread = false; renderJob();
+    const L = $(t === "ser" ? "fwSerLog" : "fwLog"); L.scrollTop = L.scrollHeight;
+  }
+  document.querySelector(".fwTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-lt]"); if (b) setLogTab(b.dataset.lt); });
+  function fwLink() {
+    const I = FW.info, t = curT(); if (!I) return;
+    if (t && !t.pi_uart) {
+      $("fwLink").textContent = t.ota ? `${t.name} không nối UART với Pi: nạp qua WiFi (${t.ota}), hoặc qua cổng USB (cắm vào Pi hoặc laptop) cho lần đầu.`
+        : `${t.name} không nối UART với Pi: cắm cáp USB của board vào máy đang chạy robotd (laptop hoặc Pi) rồi nạp qua cổng đó.`;
+      return;
+    }
+    const r = (S && S.robot) || {};
+    const info = (r.texts || []).slice().reverse().find((x) => /INFO:fw=/.test(x));
+    const fwv = info ? info.match(/fw=(\S+)/)[1] : null;
+    $("fwLink").innerHTML = !I.link.port ? "robotd không mở UART (--no-serial / laptop): chỉ nạp qua cổng USB."
+      : `Cổng <b class="num">${esc(I.link.port)}</b> · ` + (r.link ? `IMU <b class="num">${fmt(r.imu_rate, 0)} Hz</b> · ${esc(STATE_VI[r.state] || r.state || "—")}`
+        + (fwv ? ` · firmware <b class="num">${esc(fwv)}</b>` : "") : `<span style="color:#ffb3bd">${esc(r.error || "UART đang đóng")}</span>`);
+  }
+
+  // log: dòng kết thúc bằng \r (thanh tiến trình) ghi đè dòng trước
+  const logCls = (t) => t.startsWith("$ ") ? "lg-cmd" : t.startsWith("✓") ? "lg-ok"
+    : (t.startsWith("✗") || /\b(error|failed|fatal)\b/i.test(t)) ? "lg-er" : (t.startsWith("!") || t.startsWith("■") || /warning|CHẾ ĐỘ NẠP|NHẤN EN|Gợi ý/i.test(t)) ? "lg-wr" : "";
+  function fwLogAdd(text, cr) {
+    const L = $("fwLog"), bottom = L.scrollTop + L.clientHeight >= L.scrollHeight - 40;
+    if (cr && FW.lastCr && L.lastChild) L.lastChild.textContent = text;
+    else { const d = document.createElement("div"); d.className = logCls(text); d.textContent = text; L.appendChild(d);
+      while (L.childNodes.length > 1500) L.firstChild.remove(); }
+    FW.lastCr = cr; if (bottom) L.scrollTop = L.scrollHeight;
+  }
+  function fwLogSet(lines) { $("fwLog").innerHTML = ""; FW.lastCr = false; lines.forEach(([t, cr]) => fwLogAdd(t, cr)); }
+  const serCls = (t) => t.startsWith("✗") ? "lg-er" : (t.startsWith("──") || t.startsWith("■") || t.startsWith("↻") || t.startsWith("··")) ? "lg-wr" : "";
+  function fwSerAdd(text) {
+    const L = $("fwSerLog"), bottom = L.hidden || L.scrollTop + L.clientHeight >= L.scrollHeight - 40;
+    const d = document.createElement("div"); d.className = serCls(text); d.textContent = text; L.appendChild(d);
+    while (L.childNodes.length > 3000) L.firstChild.remove();
+    if (bottom) L.scrollTop = L.scrollHeight;
+    if (FW.logTab !== "ser" && !FW.serUnread) { FW.serUnread = true; renderJob(); }
+  }
+  function fwSerSet(lines) { $("fwSerLog").innerHTML = ""; const u = FW.serUnread; lines.forEach(fwSerAdd); FW.serUnread = u; }
+  function fwMsg(m) {
+    if (m.type === "fw_log") fwLogAdd(m.line, m.cr);
+    else if (m.type === "fw_ser") fwSerAdd(m.line);
+    else if (m.type === "fw_job") {
+      FW.job = m.job;
+      if (m.job.kind === "monitor") FW.mjob = m.job; else FW.bjob = m.job;
+      if (m.reset) fwLogSet([]);
+      // tự chuyển tab theo tác vụ vừa bắt đầu; người dùng vẫn bấm tab để xem tab kia
+      if (m.job.state === "running") FW.logTab = m.job.kind === "monitor" ? "ser" : "log";
+      if (m.job.state === "running") setLogTab(FW.logTab); else renderJob();
+      if (m.job.state !== "running") {
+        // nạp xong (tab này bấm nạp, có tích "Mở Serial sau khi nạp"): mở Serial cùng cổng, reset để thấy log khởi động
+        const after = FW.monAfter; FW.monAfter = null;
+        if (after && m.job.state === "ok" && m.job.kind !== "monitor") setTimeout(() => serOpen(after.port, true), 300);
+        if (tab === "fw") fwRefresh(); else if (m.job.kind !== "monitor") toast(`Firmware: ${m.job.title} · ${m.job.state === "ok" ? "xong" : "không thành công"}`, 4000);
+      }
+    } else if (m.type === "fw_images" && tab === "fw") fwRefresh();
+  }
+
+  // mã nguồn
+  async function loadTree() {
+    FW.tree = FW.tid;
+    try { FW.files = await api("GET", `/api/fw/${FW.tid}/files`); } catch (e) { FW.files = []; toast(e.message); }
+    renderTree();
+    if (!FW.path) { const f = FW.files.find((x) => x.path === "include/config.h") || FW.files.find((x) => x.path === "src/main.cpp") || FW.files[0]; if (f) openFile(f.path); }
+  }
+  function renderTree() {
+    let h = "", last = null;
+    for (const f of FW.files) {
+      const i = f.path.lastIndexOf("/"), d = i < 0 ? "" : f.path.slice(0, i), n = f.path.slice(i + 1);
+      if (d !== last) { h += `<div class="dir">${esc(d ? d + "/" : "./")}</div>`; last = d; }
+      h += `<button data-f="${esc(f.path)}" class="${f.path === FW.path ? "on" : ""}"><span>${esc(n)}</span><small>${kb(f.size)}</small></button>`;
+    }
+    $("fwTree").innerHTML = h || '<p class="hint">Không thấy thư mục mã nguồn.</p>';
+  }
+  const dirty = () => FW.editing && $("fwCode").value !== FW.orig;
+  async function openFile(p) {
+    if (dirty() && !confirm("File đang sửa chưa lưu. Bỏ thay đổi?")) return;
+    try {
+      const txt = await api("GET", `/api/fw/${FW.tid}/file?path=${encodeURIComponent(p)}`);
+      FW.path = p; FW.orig = txt; $("fwCode").value = txt; $("fwCode").scrollTop = 0; $("fwCode").setSelectionRange(0, 0);
+      setEditing(false); renderTree(); fwLinesUpd();
+    } catch (e) { toast("Không mở được: " + e.message); }
+  }
+  // số dòng: cột #fwLines cuộn theo textarea; "dòng x / n" theo vị trí con trỏ
+  function fwLinesUpd() {
+    const ta = $("fwCode"), n = ta.value.split("\n").length;
+    if (n !== FW.nLines) { FW.nLines = n; $("fwLines").textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n"); }
+    $("fwLines").scrollTop = ta.scrollTop;
+    const ln = ta.value.slice(0, ta.selectionStart).split("\n").length;
+    $("fwLnPos").textContent = FW.path ? `dòng ${ln} / ${n}` : "";
+  }
+  function fwGoto(line) {
+    const ta = $("fwCode"), L = ta.value.split("\n");
+    line = Math.max(1, Math.min(L.length, line | 0));
+    const start = L.slice(0, line - 1).reduce((s, x) => s + x.length + 1, 0);
+    ta.focus(); ta.setSelectionRange(start, start + L[line - 1].length);   // bôi đen cả dòng
+    ta.scrollTop = Math.max(0, (line - 1) * parseFloat(getComputedStyle(ta).lineHeight) - ta.clientHeight / 3);
+    fwLinesUpd();
+  }
+  const projDir = () => { const t = curT(); return t ? t.dir.split(/[\\/]/).filter(Boolean).pop() : "firmware"; };
+  function setEditing(on) {
+    FW.editing = on; $("fwCode").readOnly = !on;
+    $("fwEdit").hidden = on; $("fwSave").hidden = !on; $("fwRevert").hidden = !on; $("fwEdit").disabled = !FW.path;
+    $("fwPath").textContent = FW.path ? `${projDir()}/${FW.path}` : "Chọn file bên trái";
+    $("fwDirty").hidden = !dirty();
+    if (on) $("fwCode").focus();
+  }
+  async function saveFile() {
+    if (!FW.editing || !FW.path) return;
+    try {
+      await api("PUT", `/api/fw/${FW.tid}/file?path=${encodeURIComponent(FW.path)}`, $("fwCode").value);
+      FW.orig = $("fwCode").value; setEditing(false); toast(`Đã lưu. Bản cũ ở ${projDir()}/.pio/backup/. Build lại để áp dụng.`);
+      loadTree();
+    } catch (e) { toast("Không lưu được: " + e.message, 4500); }
+  }
+  $("fwTree").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (b) openFile(b.dataset.f); });
+  $("fwTargets").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tid]"); if (!b || b.dataset.tid === FW.tid) return;
+    if (dirty() && !confirm("File đang sửa chưa lưu. Bỏ thay đổi?")) return;
+    FW.tid = b.dataset.tid; FW.path = null; FW.editing = false;
+    $("fwPort").value = "";   // chọn lại cổng mặc định của vi điều khiển này (mic: WiFi OTA)
+    renderFw(); onPortChange(); loadTree();
+  });
+  $("fwReload").onclick = () => { if (!dirty() || confirm("Bỏ thay đổi chưa lưu?")) { FW.editing = false; const p = FW.path; FW.path = null; FW.tree = null; loadTree().then(() => p && openFile(p)); } };
+  $("fwEdit").onclick = () => setEditing(true);
+  $("fwRevert").onclick = () => { $("fwCode").value = FW.orig; setEditing(false); fwLinesUpd(); };
+  $("fwSave").onclick = saveFile;
+  $("fwCode").addEventListener("input", () => { $("fwDirty").hidden = !dirty(); fwLinesUpd(); });
+  $("fwCode").addEventListener("scroll", () => { $("fwLines").scrollTop = $("fwCode").scrollTop; });
+  ["click", "keyup", "select"].forEach((ev) => $("fwCode").addEventListener(ev, fwLinesUpd));
+  $("fwLnPos").onclick = () => FW.path && fwGotoAsk();
+  function fwGotoAsk() {
+    const v = prompt(`Tới dòng (1–${FW.nLines}):`); if (v && +v > 0) fwGoto(+v);
+  }
+  $("fwCode").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") { e.preventDefault(); fwGotoAsk(); return; }
+    if (e.key === "Tab" && FW.editing && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "  "); }
+  });
+  window.addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+  // build / nạp
+  const flashOpts = () => ({ port: $("fwPort").value, baud: +$("fwBaud").value, manual: $("fwManual").checked, full: $("fwFull").checked && !$("fwFullWrap").hidden });
+  const monAfter = () => !$("fwMonWrap").hidden && $("fwMonAfter").checked;
+  async function fwRun(url, body, confirmMsg, mon) {
+    if (confirmMsg && !confirm(confirmMsg)) return;
+    if (dirty() && !confirm("File đang sửa CHƯA LƯU, build sẽ dùng bản trên đĩa. Tiếp tục?")) return;
+    try { const r = await api("POST", url, body); FW.job = r.job; FW.monAfter = mon ? { port: body.port } : null; renderJob(); }
+    catch (e) {
+      toast("Không được: " + e.message, 6000);
+      const m = e.message.match(/^(?:Đã tạo|Chưa điền) (\S+)/);   // vd secrets.h của mic: mở ra để điền
+      if (m) { FW.tree = null; FW.editing = false; await loadTree(); await fwRefresh(); await openFile(m[1]); setEditing(true); }
+    }
+  }
+  const manualMsg = () => $("fwManual").checked ? "\n\nĐã đưa ESP32 vào chế độ nạp chưa? (giữ BOOT, nhấn-thả EN, thả BOOT)" : "";
+  $("fwBuild").onclick = () => fwRun(`/api/fw/${FW.tid}/build`, { env: $("fwEnv").value });
+  $("fwBuildFlash").onclick = () => fwRun(`/api/fw/${FW.tid}/build`, { env: $("fwEnv").value, flash: true, ...flashOpts() },
+    `Build env "${$("fwEnv").value}" rồi nạp vào ${curT().name} qua ${$("fwPort").value}?` + manualMsg(), monAfter());
+  $("fwFlash").onclick = () => {
+    const img = selImage(); if (!img) return;
+    fwRun(`/api/fw/${FW.tid}/flash`, { image: img.id, offset: $("fwOffWrap").hidden ? null : $("fwOffset").value.trim() || null, ...flashOpts() },
+      `Nạp "${img.name}" vào ${curT().name} qua ${$("fwPort").value}?` + manualMsg(), monAfter());
+  };
+  $("fwChip").onclick = () => fwRun(`/api/fw/${FW.tid}/chip`, flashOpts(), $("fwManual").checked && !isOta() ? "Đã đưa ESP32 vào chế độ nạp (BOOT + EN) chưa?" : null);
+  $("fwCancel").onclick = () => api("POST", "/api/fw/cancel").catch((e) => toast(e.message));
+  // Serial monitor: Serial.print của board hiện trong khung Nhật ký
+  async function serOpen(port, reset) {
+    try { const r = await api("POST", `/api/fw/${FW.tid}/monitor`, { port, baud: +$("fwSerBaud").value, reset }); FW.job = r.job; renderJob(); }
+    catch (e) { toast("Không mở được Serial: " + e.message, 6000); }
+  }
+  $("fwSer").onclick = () => serOpen($("fwPort").value, true);
+  $("fwSerRst").onclick = () => api("POST", "/api/fw/serial/reset").catch((e) => toast(e.message));
+  $("fwSerStop").onclick = () => api("POST", "/api/fw/cancel").catch((e) => toast(e.message));
+  $("fwSerClr").onclick = () => api("POST", "/api/fw/serial/clear").then(() => { $("fwSerLog").innerHTML = ""; }).catch((e) => toast(e.message));
+  $("fwPortRf").onclick = () => fwRefresh();
+  $("fwPort").onchange = onPortChange;
+  ["fwEnv", "fwImage"].forEach((id) => $(id).onchange = renderFwForm);
+  $("fwManual").onchange = renderFwForm;
+  // tải .bin lên: nút chọn file hoặc kéo thả vào khung "2 · Nạp"; trạng thái hiện cố định dưới nút (không chỉ toast)
+  function upStatus(cls, msg) { const el = $("fwUpSt"); el.className = "hint " + cls; el.textContent = msg; }
+  async function uploadBin(f) {
+    if (!f) { upStatus("lg-wr", "Trình duyệt không trả về file nào. Thử kéo thả file vào khung này, hoặc mở web bằng Chrome/Edge."); return; }
+    if (!/\.bin$/i.test(f.name)) { upStatus("lg-er", `"${f.name}" không phải file .bin`); return; }
+    const t = curT();
+    upStatus("lg-wr", `Đang tải ${f.name} (${kb(f.size)}) lên ${t ? t.name : ""}…`);
+    const fd = new FormData(); fd.append("file", f, f.name);
+    try {
+      const r = await api("POST", `/api/fw/${FW.tid}/upload`, fd);
+      await fwRefresh(); $("fwImage").value = r.id; renderFwForm();
+      upStatus(r.kind === "unknown" ? "lg-wr" : "lg-ok", `✓ Đã tải lên ${f.name} (${kb(r.size)}) vào ${t ? t.name : ""}` +
+        (r.kind === "unknown" ? " · không có header ESP (0xE9): kiểm tra lại file" : ` · đã chọn trong ô File nạp`));
+    } catch (e) { upStatus("lg-er", "✗ Tải lên lỗi: " + e.message); }
+  }
+  $("fwFile").onchange = () => { const f = $("fwFile").files[0]; uploadBin(f).finally(() => { $("fwFile").value = ""; }); };
+  {
+    const card = $("fwFlashCard");
+    ["dragenter", "dragover"].forEach((k) => card.addEventListener(k, (e) => { e.preventDefault(); card.classList.add("drop"); }));
+    ["dragleave", "drop"].forEach((k) => card.addEventListener(k, (e) => { e.preventDefault(); card.classList.remove("drop"); }));
+    card.addEventListener("drop", (e) => uploadBin(e.dataTransfer.files[0]));
+    // thả trượt ra ngoài khung: không để trình duyệt mở file .bin và rời khỏi trang
+    ["dragover", "drop"].forEach((k) => window.addEventListener(k, (e) => { if (tab === "fw" && !card.contains(e.target)) e.preventDefault(); }));
+  }
+  $("fwDelImg").onclick = async () => {
+    const img = selImage(); if (!img || !confirm(`Xoá file "${img.id.slice(7)}"?`)) return;
+    try { await api("DELETE", `/api/fw/${FW.tid}/upload/${encodeURIComponent(img.id.slice(7))}`); fwRefresh(); } catch (e) { toast(e.message); }
+  };
+
   window.gcsDebug = { toScreen, get missionPts() { return missionPts; }, get nav() { return nav; } };   // cho test tự động
   setMain("map"); connect();
+  if (location.hash === "#firmware") setTab("fw");
 })();
 </script>
 </body>

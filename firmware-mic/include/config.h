@@ -31,4 +31,12 @@
 #define DEVICE_NAME       "iotck-mic"            // tên mDNS của ESP32 này
 #define RECONNECT_MS      2000
 #define STAT_PERIOD_MS    5000                   // gửi thống kê (RSSI, mức âm, khung bỏ) cho Pi
-#define FW_VERSION        "iot-ck-mic-1.0"
+#define FW_VERSION        "iot-ck-mic-1.1"
+
+// ----------------------------- NẠP QUA WIFI (OTA) ----------------------------
+// Web của xe (tab Firmware, cổng ota://iotck-mic.local) gửi firmware.bin tới http://iotck-mic.local/update.
+// Lần nạp đầu tiên (chip chưa có bản hỗ trợ OTA) vẫn phải qua cổng USB.
+#define OTA_PORT          80
+#ifndef OTA_PASS
+#define OTA_PASS          ""                     // đặt trong secrets.h; trống = không cần mật khẩu
+#endif

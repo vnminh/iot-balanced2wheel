@@ -11,3 +11,12 @@ Speech-control/models/
 firmware-mic/.pio/
 firmware-mic/include/secrets.h
 .build-slam2/
+
+# file .bin giả để thử tab Firmware (pi/tools/make_fake_bin.py)
+pi/tools/fake_bins/
+*.docx
+
+# khối điều khiển ESP8266 (controller/board_a, board_b)
+controller/*/.pio/
+controller/*/build/
+controller/*/secrets.h

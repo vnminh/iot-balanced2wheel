@@ -31,6 +31,7 @@ from aiohttp import WSMsgType, web
 
 from .esp_link import EspLink, ImuSample, SonarSample
 from .sonar import SonarState
+from .firmware import Firmware, add_routes as add_fw_routes
 
 HERE = Path(__file__).resolve().parent
 WEB_DIR = HERE.parent / "web"
@@ -80,8 +81,7 @@ class Robot:
             self.link_error = "UART đang tắt (--no-serial)"
         else:
             try:
-                self.link = EspLink(ec["port"], ec["baud"], on_imu=self._on_imu, on_text=self._on_text,
-                                    on_sonar=self._on_sonar, on_sonar_geom=self._on_sonar_geom)
+                self.link = self._new_link()
             except Exception as e:
                 self.link_error = f"Không mở được {ec['port']}: {e}"
                 print(self.link_error)
@@ -318,11 +318,44 @@ class Robot:
         self.cmd = (v, t)
         self.cmd_source = source
         self.last_drive = time.monotonic()
-        if self.link:
-            self.link.set_velocity(v, t)
+        link = self.link   # tab Firmware có thể đóng UART giữa chừng
+        if link:
+            link.set_velocity(v, t)
 
     def stop(self) -> None:
         self.drive(0.0, 0.0)
+
+    # ------------------------------------------- UART (tab Firmware nạp ESP32)
+    def pause_link(self) -> bool:
+        """Đóng UART tới ESP32 để esptool dùng cổng (hoặc để thả chân TX). Chạy trong executor."""
+        if self.slam and self.slam.nav_active():
+            self.slam.command("cancel Đang nạp firmware")
+        self.drive(0.0, 0.0)
+        link, self.link = self.link, None
+        if not link:
+            return False
+        self.link_error = "Đang nạp firmware: UART tới ESP32 tạm đóng"
+        try:
+            link.close()
+        except Exception as e:
+            print("pause_link:", e)
+        return True
+
+    def _new_link(self) -> EspLink:
+        ec = self.cfg["serial"]
+        return EspLink(ec["port"], ec["baud"], on_imu=self._on_imu, on_text=self._on_text,
+                       on_sonar=self._on_sonar, on_sonar_geom=self._on_sonar_geom)
+
+    def resume_link(self) -> bool:
+        ec = self.cfg["serial"]
+        try:
+            self.link = self._new_link().start()
+            self.link.send_line("INFO")
+            self.link_error = None
+            return True
+        except Exception as e:
+            self.link_error = f"Không mở lại được {ec['port']}: {e}"
+            return False
 
     def watchdog(self) -> None:
         if self.cmd != (0.0, 0.0) and time.monotonic() - self.last_drive > self.drive_cfg["timeout_s"]:
@@ -470,7 +503,7 @@ class Robot:
 
 
 # =============================================================== web server
-def make_app(robot: Robot) -> web.Application:
+def make_app(robot: Robot, fw: Optional[Firmware] = None) -> web.Application:
     app = web.Application()
     clients: set = set()          # trình duyệt (web)
     voice_clients: set = set()    # Speech-control (/ws/voice)
@@ -531,6 +564,8 @@ def make_app(robot: Robot) -> web.Application:
         if robot.slam:
             for m in robot.slam.snapshot():
                 await ws.send_json(m)
+        if fw and fw.job:
+            await ws.send_json({"type": "fw_job", "job": fw.job})
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -716,6 +751,8 @@ def make_app(robot: Robot) -> web.Application:
     async def on_startup(app_):
         robot.loop = asyncio.get_running_loop()
         robot.outbox = asyncio.Queue()
+        if fw:   # log build / nạp -> mọi client web (chạy trên event loop nên put_nowait trực tiếp)
+            fw.emit = robot.outbox.put_nowait
         app_["tasks"] = [asyncio.create_task(broadcaster(app_)), asyncio.create_task(forwarder(app_))]
         if robot.voice:
             app_["tasks"].append(asyncio.create_task(voice_loop(app_)))
@@ -732,6 +769,8 @@ def make_app(robot: Robot) -> web.Application:
     app.router.add_get("/camera.jpg", camera_jpg)
     app.router.add_get("/api/maps", api_maps)
     app.router.add_get("/maps/{mid}/{fname}", map_file)
+    if fw:
+        add_fw_routes(app, fw)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
     return app
@@ -743,6 +782,9 @@ def main() -> int:
     ap.add_argument("--no-camera", action="store_true")
     ap.add_argument("--no-slam", action="store_true")
     ap.add_argument("--no-serial", action="store_true", help="không mở UART (máy không có ESP32)")
+    ap.add_argument("--port", help="cổng UART tới ESP32 thay cho robot.yaml, vd socket://127.0.0.1:7000 "
+                                   "(ESP32 giả tools/fake_esp32.py, testfirmware.md)")
+    ap.add_argument("--web-port", type=int, help="cổng web thay cho robot.yaml (mặc định 8080)")
     ap.add_argument("--no-voice", action="store_true", help="tắt nhận lệnh giọng nói (/ws/voice)")
     ap.add_argument("--replay", help="phát lại file .slamlog thay cho ESP32 + camera (thử web trên laptop)")
     ap.add_argument("--replay-speed", type=float, default=1.0)
@@ -758,6 +800,10 @@ def main() -> int:
     if args.replay:
         cfg["camera"]["enable"] = False
         args.no_serial = True
+    if args.port:
+        cfg["serial"]["port"] = args.port
+    if args.web_port:
+        cfg["web"]["port"] = args.web_port
     if args.no_serial:
         cfg["serial"]["port"] = ""
 
@@ -767,16 +813,27 @@ def main() -> int:
         robot.replay(args.replay, args.replay_speed)
     if robot.slam and robot.slam.status != "running":
         print("SLAM:", robot.slam.status)
-    app = make_app(robot)
+    app = make_app(robot, Firmware(cfg, cfg_path.parent, robot))
 
     def _sig(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _sig)
-    signal.signal(signal.SIGUSR1, lambda *_: robot.start_record(float(os.environ.get("REC_SECONDS", "40"))))
+    if hasattr(signal, "SIGUSR1"):   # chỉ có trên Linux (Pi); Windows không có -> bỏ qua để chạy thử trên laptop
+        signal.signal(signal.SIGUSR1, lambda *_: robot.start_record(float(os.environ.get("REC_SECONDS", "40"))))
     try:
         web.run_app(app, host=cfg["web"]["host"], port=cfg["web"]["port"], print=lambda s: print(s), handle_signals=False)
     except KeyboardInterrupt:
         pass
+    except OSError as e:
+        if e.errno not in (98, 10048):   # 98 Linux / 10048 Windows: cổng đã có tiến trình khác giữ
+            raise
+        port = cfg["web"]["port"]
+        print(f"\n!! Cổng web {port} đang bị chương trình khác giữ (thường là robotd bật từ trước chưa tắt).\n"
+              f"   Tắt robotd cũ (Ctrl+C ở cửa sổ đó), hoặc tìm tiến trình:\n"
+              f"     Windows: netstat -ano | findstr :{port}   rồi   taskkill /PID <số PID> /F\n"
+              f"     Linux:   ss -ltnp | grep :{port}        (trên Pi: systemctl --user stop robotd)\n"
+              f"   Hoặc chạy ở cổng khác: thêm --web-port 8081")
+        return 1
     finally:
         robot.shutdown()
     return 0

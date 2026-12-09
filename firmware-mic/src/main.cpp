@@ -5,6 +5,7 @@
 //   Mở kết nối: gửi text {"type":"hello",...}. Mỗi 5 s gửi {"type":"stat",...} (RSSI, mức âm, khung bỏ).
 //   Mất WiFi / mất Pi: tự nối lại mỗi 2 s, âm thanh trong lúc đó bị bỏ (không đệm, giữ độ trễ thấp).
 //   LED: chớp = đang nối, sáng = đang gửi cho Pi.
+//   Nạp firmware qua WiFi: HTTP OTA ở cổng OTA_PORT (ota.cpp), web của xe gửi firmware.bin tới.
 // =============================================================================
 #include <Arduino.h>
 #include <ESPmDNS.h>
@@ -13,6 +14,7 @@
 #include <math.h>
 
 #include "config.h"
+#include "ota.h"
 #include "ws_client.h"
 
 namespace {
@@ -120,9 +122,11 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   MDNS.begin(DEVICE_NAME);
+  otaBegin();
 }
 
 void loop() {
+  otaPoll();   // trước khi đọc I2S: luôn nhận được yêu cầu nạp kể cả khi mic lỗi
   // 1. Đọc một khung 20 ms (chặn tối đa ~20 ms: DMA tự đệm, nhịp vòng lặp theo tốc độ mẫu)
   size_t bytes = 0;
   if (i2s_channel_read(rx, raw, sizeof raw, &bytes, 100) != ESP_OK || bytes != sizeof raw) return;

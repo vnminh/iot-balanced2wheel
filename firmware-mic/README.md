@@ -23,8 +23,19 @@ ESP32 này chỉ thu và gửi âm thanh thô. Nhận dạng chạy trên Pi. Pi
 
 ## Nạp
 
+**Qua web của xe (khuyên dùng):** tab Firmware → **ESP32 #2 · mic** → cổng `ota://iotck-mic.local` (WiFi, không cần
+cắm dây) → **Build & nạp**. Xem `quytrinhnapcode.md` mục 2.
+
+Nạp qua WiFi (OTA, `src/ota.cpp`): ESP32 chạy HTTP server ở cổng 80:
+- `GET /`: `{"device","fw","uptime_s","rssi","sketch","free_sketch","auth"}`
+- `POST /update`: multipart, file `firmware.bin`; header `X-OTA-Token: <OTA_PASS>`, `X-OTA-MD5` (tuỳ chọn).
+  Ghi vào phân vùng OTA còn lại, kiểm tra rồi khởi động lại. Lỗi thì giữ firmware cũ.
+- Thủ công từ laptop: `curl -H "X-OTA-Token: iotck-ota" -F "firmware=@.pio/build/mic/firmware.bin" http://iotck-mic.local/update`
+
+**Lần đầu** (chip chưa có firmware hỗ trợ OTA) hoặc khi firmware mới hỏng không nối được WiFi: nạp qua USB.
+
 ```bash
-cp firmware-mic/include/secrets.h.example firmware-mic/include/secrets.h   # điền WiFi Pi đang dùng
+cp firmware-mic/include/secrets.h.example firmware-mic/include/secrets.h   # điền WiFi Pi đang dùng + OTA_PASS
 ./scripts/flash_esp32_mic.sh              # build + nạp + mở log (cắm USB ESP32 #2 vào laptop)
 ```
 

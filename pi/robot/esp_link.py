@@ -107,7 +107,8 @@ class EspLink:
                  on_sonar: Optional[Callable[[SonarSample], None]] = None,
                  on_sonar_geom: Optional[Callable[[bytes], None]] = None,
                  repeat_hz: float = 10.0):
-        self.ser = serial.Serial(port, baud, timeout=0.02)
+        # serial_for_url: như serial.Serial với /dev/..., COMx; thêm socket://host:port (ESP32 giả, testfirmware.md)
+        self.ser = serial.serial_for_url(port, baud, timeout=0.02)
         self.baud = baud
         self.on_imu = on_imu
         self.on_text = on_text
