@@ -829,7 +829,8 @@ def main() -> int:
     def _sig(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _sig)
-    signal.signal(signal.SIGUSR1, lambda *_: robot.start_record(float(os.environ.get("REC_SECONDS", "40"))))
+    if hasattr(signal, "SIGUSR1"):   # chỉ có trên Linux (Pi); Windows không có -> bỏ qua để chạy thử trên laptop
+        signal.signal(signal.SIGUSR1, lambda *_: robot.start_record(float(os.environ.get("REC_SECONDS", "40"))))
     try:
         web.run_app(app, host=cfg["web"]["host"], port=cfg["web"]["port"], print=lambda s: print(s), handle_signals=False)
     except KeyboardInterrupt:
