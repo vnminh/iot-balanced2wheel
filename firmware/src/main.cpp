@@ -20,6 +20,7 @@
 #include "config.h"
 #include "imu.h"
 #include "link.h"
+#include "params.h"
 #include "sonar.h"
 #include "steppers.h"
 
@@ -46,6 +47,11 @@ uint8_t telemDiv = 0;
 // Pi (slam_node) tăng nhiễu odometry bánh khi thấy cờ này.
 bool satLatch = false;
 int sonarBlock = -1;      // cảm biến đang chặn lệnh tiến / lùi (-1 = không)
+int sonarBlockDir = 0;    // chiều đang bị chặn (+1 tới, -1 lùi)
+uint32_t sonarClearSince = 0;
+// Góc cân bằng thật (độ, so với offset Params::P.off) tự học: phần tích phân tốc độ khi xe đã bám lệnh ổn định.
+// Đổi lệnh / dừng khẩn thì tích phân đặt lại về đây (không về 0).
+float trimDeg = 0;
 
 constexpr float STEP_SPEED_LIMIT = MAX_STEP_RATE / STEPS_PER_METER;
 constexpr float SPEED_LIMIT = MAX_SPEED_MPS < STEP_SPEED_LIMIT ? MAX_SPEED_MPS : STEP_SPEED_LIMIT;
@@ -53,13 +59,33 @@ constexpr float G = 9.81f;
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+inline float speedIntAtTrim() { return Params::P.ksi > 0 ? trimDeg / Params::P.ksi : 0; }
+
+// Lọc chặn (notch) lệnh gia tốc quanh cộng hưởng động cơ bước + khung (xem NOTCH_HZ). Biquad RBJ, tính hệ số một lần.
+struct Notch {
+  float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+  float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  void design(float f0, float q, float fs) {
+    if (f0 <= 0 || q <= 0) return;   // tắt: y = x
+    const float w0 = 2 * PI * f0 / fs, c = cosf(w0), al = sinf(w0) / (2 * q), a0 = 1 + al;
+    b0 = 1 / a0, b1 = -2 * c / a0, b2 = 1 / a0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+  }
+  void reset() { x1 = x2 = y1 = y2 = 0; }
+  float step(float x) {
+    const float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1, x1 = x, y2 = y1, y1 = y;
+    return y;
+  }
+} accelNotch;
+
 void resetController() {
   targetAngle = 0;
   wheelSpeed = 0;
   speedFilt = 0;
   angleInt = 0;
-  speedInt = 0;
+  speedInt = speedIntAtTrim();
   wheelAccel = 0;
+  accelNotch.reset();
 }
 
 void stopMotors(const char *why) {
@@ -87,7 +113,7 @@ void sendTelemetry(uint32_t tUs) {
   p.flags = (Link::alive() ? 1 : 0) | (Steppers::isEnabled() ? 2 : 0) | (satLatch ? 4 : 0);
   satLatch = false;
   p.seq = telemSeq++;
-  p.pitch = (angle - ANGLE_OFFSET_DEG) * DEG_TO_RAD;
+  p.pitch = (angle - Params::P.off) * DEG_TO_RAD;
   Link::sendImu(p);
 }
 
@@ -120,8 +146,21 @@ void controlStep(float dt) {
     angle = accAngle;
     angleValid = true;
   }
-  angle = COMP_ALPHA * (angle + gyroRate * dt) + (1.0f - COMP_ALPHA) * accAngle;
-  float tilt = angle - ANGLE_OFFSET_DEG;
+  const float alpha = Params::P.tau / (Params::P.tau + dt);
+  angle = alpha * (angle + gyroRate * dt) + (1.0f - alpha) * accAngle;
+  float tilt = angle - Params::P.off;
+  // Tham số đổi lúc chạy (Params): thiết kế lại notch; đổi Ksi thì quy đổi tích phân để Ksi·speedInt không nhảy
+  if (Params::notchDirty) {
+    Params::notchDirty = false;
+    accelNotch = Notch();
+    accelNotch.design(Params::P.notch, Params::P.nq, LOOP_HZ);
+  }
+  static float lastKsi = Params::P.ksi;
+  if (Params::P.ksi != lastKsi) {
+    if (Params::P.ksi > 0 && lastKsi > 0) speedInt *= lastKsi / Params::P.ksi;
+    lastKsi = Params::P.ksi;
+  }
+  Params::serviceSave(state == BALANCING);
 
   Link::update(dt);
 
@@ -151,30 +190,50 @@ void controlStep(float dt) {
   }
 
   // --- Lệnh từ Pi ---
-  // speedInt = quãng đường đã trôi so với điểm giữ. Đổi lệnh thì xoá, nếu không
-  // dừng lại xe sẽ chạy ngược về điểm xuất phát.
-  if (Link::consumeTargetChanged()) speedInt = 0;
+  // speedInt·SPEED_KI = trim + phần giữ vị trí (quãng đã trôi so với điểm giữ). Đổi lệnh đáng kể thì đặt về trim
+  // (bỏ phần vị trí), nếu không dừng lại xe sẽ chạy ngược về điểm xuất phát.
+  if (Link::consumeTargetChanged()) speedInt = speedIntAtTrim();
   float cmdSpeed = Link::speed();
-  // Dừng khẩn bằng siêu âm: cảm biến trước chặn chiều TIẾN, cảm biến sau chặn chiều LÙI (vẫn cho xoay tại chỗ)
-  const int blk = cmdSpeed > 0 ? Sonar::blockingSensor(+1) : cmdSpeed < 0 ? Sonar::blockingSensor(-1) : -1;
+  // Dừng khẩn bằng siêu âm: cảm biến trước chặn chiều TIẾN, cảm biến sau chặn chiều LÙI (vẫn cho xoay tại chỗ).
+  // Đã chặn thì giữ tới khi vật xa hơn ngưỡng + SONAR_RELEASE_MM liên tục SONAR_RELEASE_MS: không thì xe dừng, trôi
+  // lùi vài cm (giữ vị trí), số đo vừa qua ngưỡng -> chạy -> lại dừng, lắc lư mãi sát vật.
+  const int dir = cmdSpeed > 0 ? 1 : cmdSpeed < 0 ? -1 : 0;
+  int blk = dir ? Sonar::blockingSensor(dir) : -1;
+  if (blk >= 0) {
+    sonarClearSince = 0;
+  } else if (sonarBlock >= 0 && dir == sonarBlockDir) {
+    const int hold = Sonar::blockingSensor(dir, SONAR_RELEASE_MM);
+    if (hold >= 0) {
+      blk = hold;
+      sonarClearSince = 0;
+    } else {
+      if (sonarClearSince == 0) sonarClearSince = millis() | 1;   // | 1: 0 nghĩa là "chưa đếm"
+      if (millis() - sonarClearSince < SONAR_RELEASE_MS) blk = sonarBlock;
+    }
+  }
   if ((blk >= 0) != (sonarBlock >= 0)) {
-    speedInt = 0;   // đổi đích tốc độ đột ngột: xoá tích phân như khi đổi lệnh
-    if (blk >= 0) Link::sendText("SONAR:STOP %d %u", blk, Sonar::lastMm(blk));
+    speedInt = speedIntAtTrim();   // đổi đích tốc độ đột ngột: đặt lại tích phân như khi đổi lệnh
+    if (blk >= 0) Link::sendText("SONAR:STOP %d %u", blk, Sonar::nearestMm(blk));
     else Link::sendText("SONAR:CLEAR");
   }
   sonarBlock = blk;
+  sonarBlockDir = blk >= 0 ? dir : 0;
   if (blk >= 0) cmdSpeed = 0;
   const float cmdTurn = Link::turn();
 
   // --- Vòng ngoài: PI tốc độ -> góc đặt ---
   speedFilt += (wheelSpeed - speedFilt) * (dt / (SPEED_FILTER_TAU + dt));
   float speedErr = cmdSpeed - speedFilt;
-  if (SPEED_KI > 0) {
+  const float KSP = Params::P.ksp, KSI = Params::P.ksi;
+  if (KSI > 0) {
     speedInt += speedErr * dt;
-    const float lim = MAX_TILT_TARGET / SPEED_KI;
+    const float lim = MAX_TILT_TARGET / KSI;
     speedInt = clampf(speedInt, -lim, lim);
   }
-  targetAngle = clampf(SPEED_KP * speedErr + SPEED_KI * speedInt, -MAX_TILT_TARGET, MAX_TILT_TARGET);
+  targetAngle = clampf(KSP * speedErr + KSI * speedInt, -MAX_TILT_TARGET, MAX_TILT_TARGET);
+  // Học trim khi đã bám lệnh (không đang tăng/giảm tốc): lúc đó phần tích phân chính là góc cân bằng thật
+  if (fabsf(speedErr) < 0.02f && fabsf(Link::speed() - Link::target()) < 0.01f && fabsf(cmdSpeed - Link::speed()) < 1e-4f)
+    trimDeg = clampf(trimDeg + (KSI * speedInt - trimDeg) * (dt / TRIM_TAU_S), -TRIM_MAX_DEG, TRIM_MAX_DEG);
 
   // --- Vòng trong: PID góc -> gia tốc bánh ---
   float err = (tilt - targetAngle) * DEG_TO_RAD;
@@ -183,7 +242,8 @@ void controlStep(float dt) {
     const float lim = MAX_ACCEL_MPS2 / ANGLE_KI;
     angleInt = clampf(angleInt, -lim, lim);
   }
-  float accel = ANGLE_KP * err + ANGLE_KI * angleInt + ANGLE_KD * gyroRate * DEG_TO_RAD;
+  float accel = Params::P.kp * err + ANGLE_KI * angleInt + Params::P.kd * gyroRate * DEG_TO_RAD;
+  accel = accelNotch.step(accel);
   if (fabsf(accel) >= MAX_ACCEL_MPS2) satLatch = true;
   accel = clampf(accel, -MAX_ACCEL_MPS2, MAX_ACCEL_MPS2);
 
@@ -219,12 +279,13 @@ void printLog() {
   static uint32_t last = 0;
   if (millis() - last < 50) return;
   last = millis();
-  Serial.printf("goc:%.2f dat:%.2f v_cm:%.1f lenh_cm:%.1f\n", angle - ANGLE_OFFSET_DEG, targetAngle,
+  Serial.printf("goc:%.2f dat:%.2f v_cm:%.1f lenh_cm:%.1f\n", angle - Params::P.off, targetAngle,
                 wheelSpeed * 100, Link::speed() * 100);
 }
 #endif
 
 void setup() {
+  Params::begin();   // tham số đã lưu trong flash (nếu có); notch thiết kế ở vòng đầu
 #if LINK_UART != 0
   Serial.setTxBufferSize(1024);
   Serial.begin(115200);
@@ -258,10 +319,19 @@ void setup() {
 
   Link::log("Hieu chinh gyro - DE XE NAM YEN...");
   digitalWrite(PIN_LED, HIGH);
-  for (int tries = 0; tries < 5 && !imu.calibrateGyro(1000); tries++) Link::log("Xe bi rung, do lai...");
+  // Bias gyro sai (xe đang bị cầm / xoay lúc đo) làm góc lệch bias × COMP_TAU mãi: chờ tới khi xe nằm yên thật
+  // (tối đa ~1 phút), không chấp nhận lần đo đang động.
+  for (int tries = 0; !imu.calibrateGyro(1000); tries++) {
+    Link::sendText("GYRO:MOVING %d", tries + 1);   // hiện trên web: để xe nằm yên
+    if (tries >= 30) {
+      Link::sendText("GYRO:CAL_FAILED");
+      break;
+    }
+  }
 
   state = WAITING;
   Link::sendText("ST:READY");
+  Params::report();
 }
 
 void loop() {

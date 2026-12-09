@@ -144,12 +144,19 @@ private:
     std::vector<size_t> ends;
     double length = 0, max_snap = 0;
   };
-  // A* qua lần lượt các điểm trên vùng đã đi TRỪ ô vật cản (đã phình); bad_leg = chặng lỗi
+  // A* qua lần lượt các điểm trên vùng đã đi (+ vùng siêu âm thấy trống) TRỪ ô vật cản (đã phình); bad_leg = chặng
+  // lỗi. extra: điểm vật cản thêm (frame map), vd cung số đo siêu âm hiện tại khi lập lại đường
   bool planRoute(const TraversedGrid &g0, const Pose2 &start, const std::vector<Eigen::Vector2d> &goals,
-                 double start_snap, Route &r, std::string &why, int &bad_leg);
-  void replanFromHere();
+                 double start_snap, Route &r, std::string &why, int &bad_leg,
+                 const std::vector<Eigen::Vector2d> &extra = {});
+  // Cung số đo siêu âm còn mới, có vang, ≤ max_d (frame map). narrow: chỉ phần giữa chùm
+  // Cung số đo trúng ≤ max_d trong memory_s giây gần nhất (frame map); narrow: chỉ phần giữa chùm (1/3)
+  std::vector<Eigen::Vector2d> sonarHitsMap(double max_d, bool narrow, double memory_s) const;
+  cv::Mat sonarFreeMask(const TraversedGrid &g) const;   // 255 = siêu âm đã thấy trống (tĩnh ∪ tạm), cùng lưới g
+  // early = lập sớm khi đang chạy (vật còn xa): hỏng thì im lặng, không báo controller
+  bool replanFromHere(bool early = false, double blocked_at = -1);
   const std::vector<Eigen::Vector2d> &obstaclePointsMap();   // tĩnh + tạm (frame map), cache 0,2 s
-  bool pathBlockedNow(const Pose2 &robot_map);
+  double pathBlockedNow(const Pose2 &robot_map);   // m dọc đường tới chỗ bị chặn, < 0 = không chặn
   void emitObstacles();
   int currentLeg() const;
   void emitState();
@@ -182,6 +189,7 @@ private:
   std::string qualityJson() const;        // gọi khi đã giữ m_
   double heightUsedLocked() const;
   Eigen::Matrix3d processNoiseLocked(const OdomSnap &now) const;  // độ trôi T_map_odom từ lần sửa trước
+  Eigen::Matrix3d relDriftLocked(const OdomSnap &now) const;      // sai số odometry TƯƠNG ĐỐI từ lần sửa trước
   Eigen::Vector2d mapSigmaLocked(const OdomSnap &now) const;      // (σ_xy m, σ_θ rad)
   OdomSnap curSnap() const { return {ekf_.pose(), ekf_.P().topLeftCorner<3, 3>(), ekf_.distance()}; }
   void persistPlacesLocked();
@@ -234,6 +242,14 @@ private:
   int replans_ = 0;
   std::string last_replan_why_;
   double last_replan_warn_t_ = -1e9;
+  double early_replan_t_ = -1e9;
+  struct SonarHit {
+    double t;
+    Pose2 sensor;   // tư thế cảm biến (odom) lúc đo
+    float d, half;
+  };
+  std::deque<SonarHit> recent_hits_;   // số đo trúng gần (≤ replan_sonar_range) cho lập lại đường
+  double sigma_warn_t_ = -1e9;   // lần cuối cảnh báo độ bất định lớn
 
   // ----- siêu âm / vật cản (luồng chính)
   SonarGeometry sonar_geom_;
@@ -243,7 +259,11 @@ private:
     bool has_int = false;
     Pose2 last_int;            // tư thế cảm biến (odom) lần đưa vào lưới gần nhất
     double t_int = -1e9;       // lúc đưa vào lưới gần nhất
+    double near_t = -1e9;      // số đo có vang gần nhất (giữ qua lần mất vang, xem SonarCfg::near_hold_s)
+    uint16_t near_mm = 0;
   };
+  // mm dùng cho khoảng trống / lập đường: số đo mới nhất, hoặc số đo gần vừa mất vang còn được giữ; 0 = không dùng
+  uint16_t sonarEffMm(const SonarLast &sl) const;
   std::vector<SonarLast> sonar_last_;
   LogOddsParams lop_;
   LogOddsGrid temp_;            // lớp tạm, frame odom

@@ -68,6 +68,7 @@ void poll();  // gọi mỗi vòng loop(); không bao giờ chặn
 // Lệnh đã được giới hạn và làm mượt (gọi mỗi chu kỳ điều khiển với dt)
 void update(float dt);
 float speed();     // m/s, + = tới
+float target();    // m/s, lệnh tiến/lùi đích (chưa làm mượt)
 float turn();      // m/s chênh lệch mỗi bánh, + = quay phải
 bool alive();      // còn nhận lệnh trong CMD_TIMEOUT_MS
 bool consumeTargetChanged();  // true một lần mỗi khi đích tốc độ TIẾN/LÙI đổi (đổi lệnh quay thì không)

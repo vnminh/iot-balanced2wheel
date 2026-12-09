@@ -7,7 +7,13 @@
 namespace slam {
 
 void Controller::start(const std::vector<Eigen::Vector2d> &wps, std::optional<double> goal_th, double t,
-                       const std::vector<size_t> &stops) {
+                       const std::vector<size_t> &stops, bool replan) {
+  if (replan && state_ == "blocked") {
+    reblock_until_ = t + cfg_.reblock_window_s;
+    prev_amp_ = scan_amp_;
+  } else if (!replan) {
+    reblock_until_ = -1e18;
+  }
   wps_ = wps;
   stops_.clear();
   for (size_t k : stops)
@@ -23,6 +29,7 @@ void Controller::start(const std::vector<Eigen::Vector2d> &wps, std::optional<do
   replan_req_ = false;
   hold_t_ = look_until_ = -1;
   scan_phase_ = 0;
+  sonar_latch_ = false;
   blk_cause_.clear();
 }
 
@@ -30,13 +37,34 @@ void Controller::enterBlocked(const ControlInput &in, const std::string &cause) 
   state_ = "blocked";
   blk_cause_ = cause;
   blk_t0_ = in.t;
-  replan_due_ = in.t + cfg_.block_wait_s;
   replan_req_ = false;
   scan_phase_ = 0;
+  if (in.t < reblock_until_) {   // vừa thoát blocked đã bị chặn lại: vật đứng yên, không chờ; giữ biên độ quét
+    scan_amp_ = std::max(cfg_.scan_deg, prev_amp_);
+    replan_due_ = in.t;
+  } else {
+    scan_amp_ = cfg_.scan_deg;
+    replan_due_ = in.t + cfg_.block_wait_s;
+  }
+  rescan_ = false;
   scan_ref_ = in.odom.th;
   hold_t_ = -1;
   v_ = 0;   // xe chậm: dừng ngay (firmware còn làm mượt 0,4 m/s²)
   w_ = 0;
+}
+
+void Controller::replanFailed(double retry_at) {
+  replan_req_ = false;
+  if (state_ == "blocked" && scan_amp_ + 1e-6 < cfg_.scan_max_deg && cfg_.scan_step_deg > 0) {
+    // chưa có đường: quét rộng hơn (siêu âm thấy thêm chỗ trống / vật hai bên) rồi tìm lại ngay sau khi quét xong
+    scan_amp_ = std::min(cfg_.scan_max_deg, scan_amp_ + cfg_.scan_step_deg);
+    scan_phase_ = 0;
+    rescan_ = true;
+    replan_due_ = -1e18;
+  } else {
+    rescan_ = false;
+    replan_due_ = retry_at;
+  }
 }
 
 void Controller::cancel(const std::string &reason) {
@@ -107,18 +135,24 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
       return out;
     }
     double w = 0;
-    if (scan_phase_ < 3) {   // 0: quay +scan, 1: quay −scan, 2: về hướng cũ
-      const double tgt = scan_ref_ + (scan_phase_ == 0 ? 1 : scan_phase_ == 1 ? -1 : 0) * deg2rad(c.scan_deg);
-      const double e = wrapAngle(tgt - th);
+    if (scan_phase_ < 3) {   // 0: quay +scan_amp_, 1: quay −scan_amp_, 2: về hướng cũ
+      // ±100° vượt ±180° không sao: wrapAngle(tgt − th) vẫn chọn chiều ngắn, biên độ < 180° nên không quay vòng sai
+      const double tgt = scan_ref_ + (scan_phase_ == 0 ? 1 : scan_phase_ == 1 ? -1 : 0) * deg2rad(scan_amp_);
+      double e = wrapAngle(tgt - th);
+      // từ +A sang −A (2A có thể > 180°): đi qua hướng cũ, không đi đường tắt phía sau
+      if (scan_phase_ == 1 && 2 * scan_amp_ > 180 && e > M_PI / 2) e -= 2 * M_PI;
       herr_ = e;
       if (std::fabs(e) < deg2rad(4)) {
         ++scan_phase_;
       } else {
-        w = std::clamp(c.k_rot * e, -0.6 * c.w_max, 0.6 * c.w_max);
+        const double ws = std::clamp(c.scan_w_frac, 0.2, 1.0) * c.w_max;
+        w = std::clamp(c.k_rot * e, -ws, ws);
         if (std::fabs(w) < c.w_min_rotate) w = std::copysign(c.w_min_rotate, e);
       }
-    } else if (!in.path_blocked && in.clear_front > c.stop_dist + 0.05) {
+    } else if (!in.path_blocked && in.clear_front > c.stop_dist + c.stop_release) {
       state_ = "following";   // vật đã đi / không chặn thật: đi tiếp đường cũ
+      reblock_until_ = in.t + c.reblock_window_s;
+      prev_amp_ = scan_amp_;
       best_ = 1e18;
       best_t_ = in.t;
       look_until_ = in.t + c.look_pause_s;
@@ -193,10 +227,12 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
       const double Ld = std::max(d.norm(), 1e-3);
       v = std::clamp(c.k_v_goal * remaining_, c.v_min, c.v_max);   // chỉ chậm lại ở đích cuối
       // Siêu âm: giảm tốc theo khoảng trống phía trước
-      if (in.clear_front < c.slow_dist) {
+      if (in.clear_front <= c.stop_dist) sonar_latch_ = true;
+      else if (in.clear_front > c.stop_dist + c.stop_release) sonar_latch_ = false;
+      if (in.clear_front < c.slow_dist || sonar_latch_) {
         // Vùng chậm: giảm tuyến tính xuống v_max·slow_min_frac; qua stop_dist thì 0 ngay (dừng dứt khoát)
         const double u = std::clamp((in.clear_front - c.stop_dist) / std::max(1e-3, c.slow_dist - c.stop_dist), 0.0, 1.0);
-        const double cap = in.clear_front <= c.stop_dist ? 0.0 : c.v_max * (c.slow_min_frac + (1 - c.slow_min_frac) * u);
+        const double cap = sonar_latch_ ? 0.0 : c.v_max * (c.slow_min_frac + (1 - c.slow_min_frac) * u);
         v = std::min(v, cap);
         sonar_cap = cap;
       }
@@ -208,6 +244,13 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
         v = std::fabs(w / kappa);
       }
       if (v <= 1e-4) w = (in.t < look_until_) ? 0 : w;   // đang dừng vì siêu âm: không quay theo cung
+      // Siêu âm chặn (v = 0) mà đường đi lệch hướng: xoay tại chỗ về phía đường (vd đường vòng vừa lập) thay vì
+      // đứng yên chờ bị coi là "chặn" lần nữa
+      if (sonar_cap <= 0 && in.t >= look_until_ && std::fabs(e) > deg2rad(c.rotate_exit_deg)) {
+        v = 0;
+        w = std::clamp(c.k_rot * e, -c.w_max, c.w_max);
+        if (std::fabs(w) < c.w_min_rotate) w = std::copysign(c.w_min_rotate, e);
+      }
     }
   }
 
@@ -218,7 +261,8 @@ ControlOutput Controller::tick(const ControlInput &in, double dt) {
       out.active = true;   // vẫn đang goto (đứng yên), không phải kết thúc
       return out;
     }
-    if (state_ == "following" && in.clear_front < c.stop_dist + 0.02 && in.t >= look_until_) {
+    if (state_ == "following" && (sonar_latch_ || in.clear_front < c.stop_dist + 0.02) && in.t >= look_until_ &&
+        std::fabs(herr_) <= deg2rad(c.rotate_exit_deg)) {
       if (hold_t_ < 0) hold_t_ = in.t;
       if (in.t - hold_t_ > c.hold_block_s) {
         enterBlocked(in, "Siêu âm: vật sát phía trước");

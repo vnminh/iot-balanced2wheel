@@ -4,8 +4,11 @@
 //   - giảm tốc theo khoảng trống phía trước: v ≤ v_max·(clear − stop_dist)/(slow_dist − stop_dist)
 //   - bị chặn (đường phía trước đè lên ô vật cản, hoặc siêu âm giữ xe đứng > hold_block_s): trạng thái
 //     "blocked": dừng, quét ±scan_deg tại chỗ, chờ block_wait_s; hết chặn thì đi tiếp, còn chặn thì đặt cờ
-//     replanRequested() cho SlamSystem chạy lại A*; không có đường thì thử lại mỗi replan_retry_s, quá
-//     max_block_s thì huỷ.
+//     replanRequested() cho SlamSystem chạy lại A*; không có đường thì quét rộng thêm scan_step_deg (25 -> 50 ->
+//     75 -> 100°) rồi tìm lại; quét tối đa rồi vẫn không có thì thử lại mỗi replan_retry_s, quá max_block_s thì huỷ.
+//   - siêu âm chặn nhưng đường đi lệch hướng > rotate_exit_deg: xoay tại chỗ về phía đường (không đứng chết).
+//   - vừa thoát "blocked" (đi tiếp / đường mới) mà bị chặn lại trong reblock_window_s: không chờ block_wait_s nữa,
+//     quét lại ở biên độ đang có rồi lập đường ngay (vật đứng yên, chờ chỉ tốn thời gian).
 #include <Eigen/Core>
 #include <optional>
 #include <string>
@@ -38,8 +41,9 @@ public:
   explicit Controller(const ControllerCfg &cfg) : cfg_(cfg) {}
 
   // stops: chỉ số waypoint phải CHẠM (trong goal_tol_xy) trước khi đi tiếp (điểm giữa của nhiệm vụ)
+  // replan = true: đường mới khi đang goto (lập lại đường) -> giữ trí nhớ "vừa bị chặn"; false: goto mới của người dùng
   void start(const std::vector<Eigen::Vector2d> &waypoints_map, std::optional<double> goal_theta_map, double t,
-             const std::vector<size_t> &stops = {});
+             const std::vector<size_t> &stops = {}, bool replan = false);
   void cancel(const std::string &reason);
   void clear();
   bool active() const {
@@ -59,7 +63,10 @@ public:
 
   // ----- vật cản
   bool replanRequested() const { return replan_req_; }
-  void replanFailed(double retry_at) { replan_req_ = false, replan_due_ = retry_at; }
+  void replanFailed(double retry_at);
+  double scanLevelDeg() const { return rescan_ ? scan_amp_ : 0; }   // > 0: đang quét rộng hơn sau lần tìm hụt
+  double scanAmpDeg() const { return scan_amp_; }
+  bool waitingForClear(double t) const { return state_ == "blocked" && replan_due_ > t; }
   double blockedFor(double t) const { return state_ == "blocked" ? t - blk_t0_ : 0; }
   int scanPhase() const { return scan_phase_; }
   double nextReplanIn(double t) const { return state_ == "blocked" ? std::max(0.0, replan_due_ - t) : 0; }
@@ -78,7 +85,11 @@ private:
   // vật cản
   void enterBlocked(const ControlInput &in, const std::string &cause);
   double blk_t0_ = 0, replan_due_ = 0, hold_t_ = -1, look_until_ = -1, scan_ref_ = 0;
+  bool sonar_latch_ = false;
+  double reblock_until_ = -1e18, prev_amp_ = 25;   // vừa thoát blocked: bị chặn lại trước lúc này thì không chờ   // đã dừng vì vật phía trước (nhả khi khoảng trống > stop_dist + stop_release)
   int scan_phase_ = 0;
+  double scan_amp_ = 25;   // độ: biên độ quét hiện tại
+  bool rescan_ = false;
   bool replan_req_ = false;
   std::string blk_cause_;
 };

@@ -122,6 +122,7 @@ Config Config::load(const std::string &path) {
 
   auto lc = y["localization"];
   get(lc, "max_map_sigma", c.loc.max_map_sigma);
+  get(lc, "sigma_block", c.loc.sigma_block);
   get(lc, "drift_per_m", c.loc.drift_per_m);
   get(lc, "drift_th_per_m_deg", c.loc.drift_th_per_m_deg);
   get(lc, "chi2_gate", c.loc.chi2_gate);
@@ -159,9 +160,14 @@ Config Config::load(const std::string &path) {
   get(ct, "max_pitch_rate", c.controller.max_pitch_rate);
   get(ct, "stop_dist", c.controller.stop_dist);
   get(ct, "slow_dist", c.controller.slow_dist);
+  get(ct, "stop_release", c.controller.stop_release);
+  get(ct, "reblock_window_s", c.controller.reblock_window_s);
   get(ct, "slow_min_frac", c.controller.slow_min_frac);
   get(ct, "hold_block_s", c.controller.hold_block_s);
   get(ct, "scan_deg", c.controller.scan_deg);
+  get(ct, "scan_step_deg", c.controller.scan_step_deg);
+  get(ct, "scan_max_deg", c.controller.scan_max_deg);
+  get(ct, "scan_w_frac", c.controller.scan_w_frac);
   get(ct, "block_wait_s", c.controller.block_wait_s);
   get(ct, "replan_retry_s", c.controller.replan_retry_s);
   get(ct, "max_block_s", c.controller.max_block_s);
@@ -175,6 +181,8 @@ Config Config::load(const std::string &path) {
   get(so, "gate_time", c.sonar.gate_time);
   get(so, "gate_hit_range", c.sonar.gate_hit_range);
   get(so, "fresh_s", c.sonar.fresh_s);
+  get(so, "near_hold_s", c.sonar.near_hold_s);
+  get(so, "near_hold_range", c.sonar.near_hold_range);
   get(so, "corridor", c.sonar.corridor);
 
   auto ob = y["obstacles"];
@@ -193,7 +201,16 @@ Config Config::load(const std::string &path) {
   get(ob, "static_layer", c.obstacles.static_layer);
   get(ob, "inflate", c.obstacles.inflate);
   get(ob, "check_ahead", c.obstacles.check_ahead);
+  get(ob, "block_radius", c.obstacles.block_radius);
+  get(ob, "detour_free", c.obstacles.detour_free);
+  get(ob, "free_p", c.obstacles.free_p);
+  get(ob, "free_erode", c.obstacles.free_erode);
+  get(ob, "replan_sonar_range", c.obstacles.replan_sonar_range);
   get(ob, "replan_start_snap", c.obstacles.replan_start_snap);
+  get(ob, "replan_memory_s", c.obstacles.replan_memory_s);
+  get(ob, "soft_margin", c.obstacles.soft_margin);
+  get(ob, "early_replan_dist", c.obstacles.early_replan_dist);
+  get(ob, "early_replan_period", c.obstacles.early_replan_period);
 
   auto q = y["quality"];
   get(q, "min_keyframes", c.quality.min_keyframes);

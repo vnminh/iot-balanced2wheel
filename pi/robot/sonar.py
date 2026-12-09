@@ -89,11 +89,17 @@ def front_clearance(geom: SonarGeometry, dists: dict, corridor: float, direction
 class SonarState:
     """Số đo mới nhất của từng cảm biến (luồng UART ghi, luồng web / điều khiển đọc)."""
 
+    # HC-SR04 hay mất vang khi vật rất gần / đứng xiên / mềm: một số đo "không vang" ngay sau số đo gần chưa chắc là
+    # đường đã trống. Giữ số đo gần cuối cùng (≤ NEAR_HOLD_MM) thêm NEAR_HOLD_S giây cho tới khi có số đo có vang mới.
+    NEAR_HOLD_S = 0.5
+    NEAR_HOLD_MM = 700
+
     def __init__(self, fresh_s: float = 0.5):
         self.geom: SonarGeometry | None = None
         self.fresh_s = fresh_s
         self._lock = threading.Lock()
         self._last: dict = {}            # idx -> (t, mm)
+        self._near: dict = {}            # idx -> (t, mm) số đo có vang gần nhất (để giữ qua lần mất vang)
         self.blocked_fw: str = ""        # firmware báo SONAR:STOP
 
     def set_geometry(self, raw: bytes) -> None:
@@ -110,6 +116,19 @@ class SonarState:
     def update(self, t: float, idx: int, mm: int) -> None:
         with self._lock:
             self._last[idx] = (t, mm)
+            # Giữ số đo GẦN NHẤT trong NEAR_HOLD_S: vật ở mép chùm làm số đo nhảy giữa vật (~12 cm) và tường sau (~1 m)
+            n = self._near.get(idx)
+            if mm not in (NO_ECHO, FAULT) and mm <= self.NEAR_HOLD_MM and (
+                    n is None or t - n[0] > self.NEAR_HOLD_S or mm <= n[1]):
+                self._near[idx] = (t, mm)
+
+    def held_mm(self, idx: int, now: float) -> int | None:
+        """Số đo gần nhất trong NEAR_HOLD_S giây (mm) hoặc None."""
+        with self._lock:
+            n = self._near.get(idx)
+        if n and n[1] <= self.NEAR_HOLD_MM and now - n[0] <= self.NEAR_HOLD_S:
+            return n[1]
+        return None
 
     def readings(self, now: float | None = None) -> dict:
         """{idx: (tuổi s, mm)}"""
@@ -127,6 +146,7 @@ class SonarState:
         idx = [k for k, s in enumerate(g.sensors) if facing(s, sg)]
         if not idx:
             return math.inf, True
+        now = time.monotonic() if now is None else now
         rd = self.readings(now)
         dists, ok = {}, True
         for k in idx:
@@ -137,8 +157,11 @@ class SonarState:
             if age > self.fresh_s or mm == FAULT:
                 ok = False
                 continue
+            h = self.held_mm(k, now)
             if mm != NO_ECHO:
-                dists[k] = mm / 1000.0
+                dists[k] = min(mm, h) / 1000.0 if h is not None else mm / 1000.0
+            elif h is not None:
+                dists[k] = h / 1000.0
         return front_clearance(g, dists, corridor, sg), ok
 
     def faults(self) -> list:
